@@ -72,6 +72,22 @@ public class HeldItemTooltipHud {
         return (HudConfig.INSTANCE.heldItemTooltipEnabled && tooltipTicks > 0) ? lastTooltipTopY : -1;
     }
 
+    public static void invalidate() {
+        lastSelectedSlot = -1;
+        lastHeldStack = ItemStack.EMPTY;
+    }
+
+    private static boolean isEffectTooltipLine(Component line, String text, String whenAppliedHeader, String maxAbsorptionName, HudConfig cfg) {
+        if (text.equals(whenAppliedHeader) || text.contains(maxAbsorptionName)) {
+            return !cfg.heldItemTooltipUseWhenAppliedForAbsorption;
+        }
+        if (line.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents tc) {
+            String key = tc.getKey();
+            return key.startsWith("potion.") || key.startsWith("effect.") || key.startsWith("attribute.modifier.");
+        }
+        return false;
+    }
+
     public static void tick(Minecraft mc) {
         LocalPlayer player = mc.player;
         HudConfig cfg = HudConfig.INSTANCE;
@@ -122,12 +138,20 @@ public class HeldItemTooltipHud {
                 ? vanillaLines.getFirst()
                 : stack.getHoverName().copy().withStyle(stack.getRarity().color());
 
+        HudConfig cfg = HudConfig.INSTANCE;
+        String whenAppliedHeader = Component.translatable("potion.whenDrank").getString();
+        String maxAbsorptionName = Component.translatable("attribute.name.max_absorption").getString();
+
         List<Component> extra = new ArrayList<>();
         for (int i = 1; i < vanillaLines.size(); i++) {
             Component line = vanillaLines.get(i);
-            if (!line.getString().isBlank()) {
-                extra.add(line);
+            String text = line.getString();
+            if (text.isBlank()) continue;
+
+            if (cfg.heldItemTooltipHideItemEffects && isEffectTooltipLine(line, text, whenAppliedHeader, maxAbsorptionName, cfg)) {
+                continue;
             }
+            extra.add(line);
         }
 
         int foodHunger = 0;
@@ -171,15 +195,21 @@ public class HeldItemTooltipHud {
         if (potionContents == null && !nonPotionEffects.isEmpty()) {
             boolean isGoldenApple = stack.is(net.minecraft.world.item.Items.GOLDEN_APPLE)
                     || stack.is(net.minecraft.world.item.Items.ENCHANTED_GOLDEN_APPLE);
-            String whenAppliedHeader = Component.translatable("potion.whenDrank").getString();
-            String maxAbsorptionName = Component.translatable("attribute.name.max_absorption").getString();
 
             PotionContents.addPotionTooltip(nonPotionEffects, line -> {
                 String text = line.getString();
                 if (text.isBlank()) return;
-                if (isGoldenApple && (text.equals(whenAppliedHeader) || text.contains(maxAbsorptionName))) {
+
+                boolean isAbsorptionWhenApplied = text.equals(whenAppliedHeader) || text.contains(maxAbsorptionName);
+
+                if (isAbsorptionWhenApplied) {
+                    if (!cfg.heldItemTooltipUseWhenAppliedForAbsorption && isGoldenApple) {
+                        return;
+                    }
+                } else if (cfg.heldItemTooltipHideItemEffects) {
                     return;
                 }
+
                 extra.add(line);
             }, 1.0f, mc.level != null ? mc.level.tickRateManager().tickrate() : 20.0f);
         }
@@ -262,9 +292,13 @@ public class HeldItemTooltipHud {
             maxTextW = Math.max(maxTextW, font.width(line));
         }
 
+        float displayAbsorption = cfg.heldItemTooltipUseWhenAppliedForAbsorption ? 0.0f : tooltipFoodAbsorption;
+        float displayHealPerSec = cfg.heldItemTooltipHideHeartRate ? 0.0f : tooltipHealPerSec;
+        float displayDamagePerSec = cfg.heldItemTooltipHideHeartRate ? 0.0f : tooltipDamagePerSec;
+
         boolean hasFoodRow = tooltipFoodHunger > 0 || tooltipFoodSaturation > 0.0f || tooltipFoodHeal > 0.0f
-                || tooltipFoodAbsorption > 0.0f || tooltipHeartDamage > 0.0f || tooltipHealPerSec > 0.0f || tooltipDamagePerSec > 0.0f;
-        int foodRowW = computeFoodIconRowWidth(font, tooltipFoodHunger, tooltipFoodSaturation, tooltipFoodHeal, tooltipFoodAbsorption, tooltipHeartDamage, tooltipHealPerSec, tooltipDamagePerSec);
+                || displayAbsorption > 0.0f || tooltipHeartDamage > 0.0f || displayHealPerSec > 0.0f || displayDamagePerSec > 0.0f;
+        int foodRowW = computeFoodIconRowWidth(font, tooltipFoodHunger, tooltipFoodSaturation, tooltipFoodHeal, displayAbsorption, tooltipHeartDamage, displayHealPerSec, displayDamagePerSec);
         if (hasFoodRow) {
             maxTextW = Math.max(maxTextW, foodRowW);
         }
@@ -275,8 +309,8 @@ public class HeldItemTooltipHud {
         int lineH = 10;
         int foodSubRows = (tooltipFoodHunger > 0 ? 1 : 0)
                 + (tooltipFoodSaturation > 0.0f ? 1 : 0)
-                + ((tooltipFoodHeal > 0.0f || tooltipFoodAbsorption > 0.0f || tooltipHealPerSec > 0.0f) ? 1 : 0)
-                + ((tooltipHeartDamage > 0.0f || tooltipDamagePerSec > 0.0f) ? 1 : 0);
+                + ((tooltipFoodHeal > 0.0f || displayAbsorption > 0.0f || displayHealPerSec > 0.0f) ? 1 : 0)
+                + ((tooltipHeartDamage > 0.0f || displayDamagePerSec > 0.0f) ? 1 : 0);
         int foodRowH = foodSubRows > 0 ? (2 + foodSubRows * 11) : 0;
         int boxW = padX * 2 + maxTextW;
         int boxH = padY * 2 + totalTextLines * lineH + foodRowH - 1;
@@ -305,7 +339,7 @@ public class HeldItemTooltipHud {
 
         if (hasFoodRow) {
             int foodY = textStartY + totalTextLines * lineH;
-            drawFoodIconRow(graphics, font, textX, foodY, tooltipFoodHunger, tooltipFoodSaturation, tooltipFoodHeal, tooltipFoodAbsorption, tooltipHeartDamage, tooltipHealPerSec, tooltipDamagePerSec, tooltipDamageDotColor, tint);
+            drawFoodIconRow(graphics, font, textX, foodY, tooltipFoodHunger, tooltipFoodSaturation, tooltipFoodHeal, displayAbsorption, tooltipHeartDamage, displayHealPerSec, displayDamagePerSec, tooltipDamageDotColor, tint);
         }
 
         graphics.pose().popMatrix();
