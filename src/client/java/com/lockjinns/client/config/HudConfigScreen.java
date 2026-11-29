@@ -197,6 +197,9 @@ public class HudConfigScreen extends Screen {
         // 8. Held Item Tooltip
         ConfigGroup heldTooltip = new ConfigGroup("Held Item Tooltip");
         heldTooltip.add(toggle("Held Item Tooltip", "Briefly displays item details when switching hotbar items", () -> cfg.heldItemTooltipEnabled, v -> cfg.heldItemTooltipEnabled = v, () -> DEFAULTS.heldItemTooltipEnabled));
+        heldTooltip.add(toggle("Absorption 'When Applied' Text", "Shows vanilla 'When Applied' text instead of golden absorption hearts", () -> cfg.heldItemTooltipUseWhenAppliedForAbsorption, v -> cfg.heldItemTooltipUseWhenAppliedForAbsorption = v, () -> DEFAULTS.heldItemTooltipUseWhenAppliedForAbsorption));
+        heldTooltip.add(toggle("Hide Heart/Sec Rate", "Hides regeneration, poison, and wither heart/sec rate icons", () -> cfg.heldItemTooltipHideHeartRate, v -> cfg.heldItemTooltipHideHeartRate = v, () -> DEFAULTS.heldItemTooltipHideHeartRate));
+        heldTooltip.add(toggle("Hide Item Effects", "Hides status effect lines from the held-item tooltip", () -> cfg.heldItemTooltipHideItemEffects, v -> cfg.heldItemTooltipHideItemEffects = v, () -> DEFAULTS.heldItemTooltipHideItemEffects));
         heldTooltip.add(scaleSlider("Size Scale", "Scales the held-item tooltip from 50% to 200%", 50, 200, () -> cfg.heldItemTooltipScale, v -> cfg.heldItemTooltipScale = v, () -> DEFAULTS.heldItemTooltipScale));
         heldTooltip.add(offset("X Offset", "Horizontal pixel offset for the held-item tooltip", () -> cfg.heldItemTooltipOffsetX, v -> cfg.heldItemTooltipOffsetX = v, () -> DEFAULTS.heldItemTooltipOffsetX));
         heldTooltip.add(offset("Y Offset", "Vertical pixel offset for the held-item tooltip", () -> cfg.heldItemTooltipOffsetY, v -> cfg.heldItemTooltipOffsetY = v, () -> DEFAULTS.heldItemTooltipOffsetY));
@@ -395,6 +398,7 @@ public class HudConfigScreen extends Screen {
     }
     private void saveAndClose() {
         HudConfig.save();
+        com.lockjinns.client.hud.HeldItemTooltipHud.invalidate();
         this.minecraft.gui.setScreen(this.parent);
     }
 

@@ -79,6 +79,9 @@ public class HudConfig {
     // 7. Held Item Tooltip Settings
     // ==========================================
     public boolean heldItemTooltipEnabled = true;
+    public boolean heldItemTooltipUseWhenAppliedForAbsorption = true;
+    public boolean heldItemTooltipHideHeartRate = false;
+    public boolean heldItemTooltipHideItemEffects = false;
     public int heldItemTooltipScale = 100;
     public int heldItemTooltipOffsetX = 0;
     public int heldItemTooltipOffsetY = 0;
