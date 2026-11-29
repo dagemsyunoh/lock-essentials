@@ -7,7 +7,6 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.util.Util;
 import net.minecraft.world.effect.MobEffectInstance;
-import net.minecraft.world.entity.EquipmentSlot;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -115,7 +114,7 @@ public class HudLayoutManager {
                 yield boxSize + (showText ? 10 : 0);
             }
             case PAPERDOLL -> {
-                if (!cfg.paperdollEnabled || !PaperdollHud.isCurrentlyVisible(player)) yield 0;
+                if (!cfg.paperdollEnabled || !PaperdollHud.isHidden(player)) yield 0;
                 float scale = Mth.clamp(cfg.paperdollScale / 100.0f, 0.5f, 2.0f);
                 yield Math.max(26, Math.round(52 * scale));
             }

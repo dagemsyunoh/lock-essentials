@@ -1,7 +1,6 @@
 package com.lockjinns.client.hud;
 
 import com.lockjinns.client.config.HudConfig;
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.util.Mth;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -50,13 +49,13 @@ public class PaperdollHud {
                 || player.isUsingItem();
     }
 
-    public static boolean isCurrentlyVisible(LocalPlayer player) {
+    public static boolean isHidden(LocalPlayer player) {
         HudConfig cfg = HudConfig.INSTANCE;
-        if (!cfg.paperdollEnabled || player == null || player.isSpectator()) return false;
-        return !cfg.paperdollOnAction || isPerformingAnyAction(player) || lingerTicks > 0;
+        if (!cfg.paperdollEnabled || player == null || player.isSpectator()) return true;
+        return cfg.paperdollOnAction && !isPerformingAnyAction(player) && lingerTicks == 0;
     }
 
-    public static void render(GuiGraphicsExtractor graphics, DeltaTracker tickCounter) {
+    public static void render(GuiGraphicsExtractor graphics) {
         HudConfig cfg = HudConfig.INSTANCE;
         if (!cfg.paperdollEnabled) {
             HudLayoutManager.resetModule(HudLayoutManager.Module.PAPERDOLL);
@@ -70,7 +69,7 @@ public class PaperdollHud {
             return;
         }
 
-        if (!isCurrentlyVisible(player)) {
+        if (isHidden(player)) {
             return;
         }
 

@@ -3,7 +3,6 @@ package com.lockjinns.client.hud;
 import com.lockjinns.client.config.HudAnchor;
 import com.lockjinns.client.config.HudConfig;
 import net.minecraft.ChatFormatting;
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -20,6 +19,7 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.animal.Animal;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
@@ -51,12 +51,8 @@ public class TargetInfoHud {
     private static final Identifier HEART_CONTAINER = Identifier.withDefaultNamespace("hud/heart/container");
     private static final Identifier HEART_FULL = Identifier.fromNamespaceAndPath("lock-hud", "hud/heart/full");
     private static final Identifier HEART_HALF = Identifier.withDefaultNamespace("hud/heart/half");
-    private static final Identifier HEART_FULL_PNG = Identifier.fromNamespaceAndPath("lock-hud", "textures/gui/sprites/hud/heart/layer_full.png");
-    private static final Identifier HEART_HALF_PNG = Identifier.fromNamespaceAndPath("lock-hud", "textures/gui/sprites/hud/heart/layer_half.png");
     private static final Identifier HEART_ABSORBING_FULL = Identifier.fromNamespaceAndPath("lock-hud", "hud/heart/absorbing_full");
     private static final Identifier HEART_ABSORBING_HALF = Identifier.fromNamespaceAndPath("lock-hud", "hud/heart/absorbing_half");
-
-    private static final Map RECOLORED_HEART_CACHE = new HashMap();
 
     private static int lastTrackedEntityId = -1;
     private static int lastTrackedHostility = -1;
@@ -85,7 +81,7 @@ public class TargetInfoHud {
         lastFrameMs = 0L;
     }
 
-    public static void render(GuiGraphicsExtractor graphics, DeltaTracker tickCounter) {
+    public static void render(GuiGraphicsExtractor graphics) {
         currentRenderedHeight = 0;
         HudConfig cfg = HudConfig.INSTANCE;
         if (!cfg.targetInfoEnabled) {
@@ -107,11 +103,9 @@ public class TargetInfoHud {
             return;
         }
 
-        if (hit instanceof EntityHitResult && cfg.targetShowEntities) {
-            EntityHitResult entityHit = (EntityHitResult) hit;
+        if (hit instanceof EntityHitResult entityHit && cfg.targetShowEntities) {
             renderEntityCard(graphics, mc.font, entityHit.getEntity(), cfg);
-        } else if (hit instanceof BlockHitResult && cfg.targetShowBlocks) {
-            BlockHitResult blockHit = (BlockHitResult) hit;
+        } else if (hit instanceof BlockHitResult blockHit && cfg.targetShowBlocks) {
             renderBlockCard(graphics, mc.font, level, player, blockHit.getBlockPos(), cfg);
         } else {
             resetState();
@@ -127,16 +121,19 @@ public class TargetInfoHud {
 
         Vec3 entityEndPos = eyePos.add(lookVec.scale(entityReach));
 
-        BlockHitResult solidWallHit = player.level().clip(new net.minecraft.world.level.ClipContext(
-                eyePos,
-                entityEndPos,
-                net.minecraft.world.level.ClipContext.Block.COLLIDER,
-                net.minecraft.world.level.ClipContext.Fluid.NONE,
-                player
-        ));
+        ClientLevel level = mc.level;
         double maxEntityDistSq = entityReach * entityReach;
-        if (solidWallHit != null && solidWallHit.getType() != HitResult.Type.MISS) {
-            maxEntityDistSq = eyePos.distanceToSqr(solidWallHit.getLocation());
+        if (level != null) {
+            BlockHitResult solidWallHit = level.clip(new net.minecraft.world.level.ClipContext(
+                    eyePos,
+                    entityEndPos,
+                    net.minecraft.world.level.ClipContext.Block.COLLIDER,
+                    net.minecraft.world.level.ClipContext.Fluid.NONE,
+                    player
+            ));
+            if (solidWallHit.getType() != HitResult.Type.MISS) {
+                maxEntityDistSq = eyePos.distanceToSqr(solidWallHit.getLocation());
+            }
         }
 
         AABB searchBox = player.getBoundingBox().expandTowards(lookVec.scale(entityReach)).inflate(1.0);
@@ -156,7 +153,7 @@ public class TargetInfoHud {
             return mc.hitResult;
         }
         HitResult closeBlockHit = player.pick(blockReach, 1.0f, false);
-        if (closeBlockHit != null && closeBlockHit.getType() != HitResult.Type.MISS) {
+        if (closeBlockHit.getType() != HitResult.Type.MISS) {
             return closeBlockHit;
         }
         return null;
@@ -181,9 +178,9 @@ public class TargetInfoHud {
 
         int maxTitleW = 135;
         Component titleComp = Component.literal(blockName).withStyle(ChatFormatting.WHITE, ChatFormatting.BOLD);
-        List wrappedTitle = font.split(titleComp, maxTitleW);
+        List<net.minecraft.util.FormattedCharSequence> wrappedTitle = font.split(titleComp, maxTitleW);
 
-        List extraLines = new ArrayList();
+        List<Component> extraLines = new ArrayList<>();
         Component stateDetail = getBlockStateDetail(state);
         if (stateDetail != null) {
             extraLines.add(stateDetail);
@@ -200,18 +197,15 @@ public class TargetInfoHud {
         int iconAreaW = hasIcon ? 22 : 0;
 
         int maxTextW = 0;
-        for (int i = 0; i < wrappedTitle.size(); i++) {
-            net.minecraft.util.FormattedCharSequence seq =
-                    (net.minecraft.util.FormattedCharSequence) wrappedTitle.get(i);
+        for (net.minecraft.util.FormattedCharSequence seq : wrappedTitle) {
             maxTextW = Math.max(maxTextW, font.width(seq));
         }
-        for (int i = 0; i < extraLines.size(); i++) {
-            Component c = (Component) extraLines.get(i);
+        for (Component c : extraLines) {
             maxTextW = Math.max(maxTextW, font.width(c));
         }
         if (harvestInfo != null) {
-            int iconsW = harvestInfo.toolIcons.size() * 14;
-            int toolRowW = (iconsW > 0 ? (iconsW + 2) : 0) + font.width(harvestInfo.label);
+            int iconsW = harvestInfo.toolIcons().size() * 14;
+            int toolRowW = (iconsW > 0 ? (iconsW + 2) : 0) + font.width(harvestInfo.label());
             maxTextW = Math.max(maxTextW, toolRowW);
         }
 
@@ -220,62 +214,47 @@ public class TargetInfoHud {
         int targetW = Math.max(96, pad * 2 + iconAreaW + maxTextW);
         int targetH = Math.max(hasIcon ? 28 : 20, pad * 2 + textBlockH);
 
-        int panelW = morphWidth(targetW);
-        int panelH = morphHeight(targetH);
-        float effectiveScale = 0.75f * Mth.clamp(cfg.targetInfoScale / 100.0f, 0.5f, 2.0f);
-        currentRenderedHeight = Math.round(panelH * effectiveScale);
-
-        int x = cfg.targetInfoAnchor.resolveX(graphics.guiWidth(), panelW, cfg.targetInfoOffsetX);
-        int y = resolveTargetInfoY(cfg, graphics.guiHeight(), panelH);
-        drawCardBackground(graphics, x, y, panelW, panelH);
+        int[] cardBounds = prepareTargetCard(graphics, cfg, targetW, targetH);
+        int x = cardBounds[0];
+        int y = cardBounds[1];
+        int panelH = cardBounds[3];
         if (hasIcon) {
             int iconX = x + pad;
             int iconY = y + (panelH - 16) / 2;
             graphics.item(iconStack, iconX, iconY);
             ItemStack badge = getBlockBadgeIcon(level, pos, state, blockId);
             if (!badge.isEmpty()) {
-                graphics.pose().pushMatrix();
-                graphics.pose().translate((float) (iconX + 7), (float) (iconY + 7));
-                graphics.pose().scale(0.5625f, 0.5625f);
-                graphics.item(badge, 0, 0);
-                graphics.pose().popMatrix();
+                drawScaledItem(graphics, badge, iconX + 7, iconY + 7, 0.5625f);
             }
         }
         int textX = x + pad + iconAreaW;
         int cursorY = y + (panelH - textBlockH) / 2;
-        for (int i = 0; i < wrappedTitle.size(); i++) {
-            net.minecraft.util.FormattedCharSequence seq =
-                    (net.minecraft.util.FormattedCharSequence) wrappedTitle.get(i);
+        for (net.minecraft.util.FormattedCharSequence seq : wrappedTitle) {
             graphics.text(font, seq, textX, cursorY, 0xFFFFFFFF, true);
             cursorY += 11;
         }
         int nextLineIdx = 0;
         if (stateDetail != null && nextLineIdx < extraLines.size()) {
-            graphics.text(font, (Component) extraLines.get(nextLineIdx), textX, cursorY, 0xFFFFFFFF, true);
+            graphics.text(font, extraLines.get(nextLineIdx), textX, cursorY, 0xFFFFFFFF, true);
             cursorY += 11;
             nextLineIdx++;
         }
         if (harvestInfo != null) {
             int rowX = textX;
-            for (int i = 0; i < harvestInfo.toolIcons.size(); i++) {
-                ItemStack toolStack = (ItemStack) harvestInfo.toolIcons.get(i);
+            for (ItemStack toolStack : harvestInfo.toolIcons()) {
                 if (!toolStack.isEmpty()) {
-                    graphics.pose().pushMatrix();
-                    graphics.pose().translate((float) rowX, (float) (cursorY - 2));
-                    graphics.pose().scale(0.75f, 0.75f);
-                    graphics.item(toolStack, 0, 0);
-                    graphics.pose().popMatrix();
+                    drawScaledItem(graphics, toolStack, rowX, cursorY - 2, 0.75f);
                     rowX += 14;
                 }
             }
-            if (!harvestInfo.toolIcons.isEmpty()) {
+            if (!harvestInfo.toolIcons().isEmpty()) {
                 rowX += 2;
             }
-            graphics.text(font, harvestInfo.label, rowX, cursorY, 0xFFFFFFFF, true);
+            graphics.text(font, harvestInfo.label(), rowX, cursorY, 0xFFFFFFFF, true);
             cursorY += 11;
         }
         if (nextLineIdx < extraLines.size()) {
-            graphics.text(font, (Component) extraLines.get(nextLineIdx), textX, cursorY, 0xFFFFFFFF, true);
+            graphics.text(font, extraLines.get(nextLineIdx), textX, cursorY, 0xFFFFFFFF, true);
         }
     }
     private static ItemStack getBlockBadgeIcon(ClientLevel level, BlockPos pos, BlockState state, Identifier blockId) {
@@ -283,9 +262,7 @@ public class TargetInfoHud {
             return new ItemStack(Items.HONEYCOMB);
         }
         net.minecraft.world.level.block.entity.BlockEntity be = level.getBlockEntity(pos);
-        if (be instanceof net.minecraft.world.level.block.entity.SignBlockEntity) {
-            net.minecraft.world.level.block.entity.SignBlockEntity signBe =
-                    (net.minecraft.world.level.block.entity.SignBlockEntity) be;
+        if (be instanceof net.minecraft.world.level.block.entity.SignBlockEntity signBe) {
             if (signBe.isWaxed()) {
                 return new ItemStack(Items.HONEYCOMB);
             }
@@ -303,8 +280,7 @@ public class TargetInfoHud {
     }
     private static Component getBlockStateDetail(BlockState state) {
         Block block = state.getBlock();
-        if (block instanceof CropBlock) {
-            CropBlock crop = (CropBlock) block;
+        if (block instanceof CropBlock crop) {
             int pct = Math.round((float) crop.getAge(state) / (float) crop.getMaxAge() * 100.0f);
             boolean mature = pct >= 100;
             return Component.literal("Growth: " + pct + "%" + (mature ? " (Mature)" : ""))
@@ -357,18 +333,17 @@ public class TargetInfoHud {
     private static HarvestInfo getHarvestInfo(BlockState state, LocalPlayer player) {
         float destroySpeed = state.getBlock().defaultDestroyTime();
         if (destroySpeed <= -1.0f) {
-            List icons = new ArrayList();
-            icons.add(new ItemStack(Items.BEDROCK));
             return new HarvestInfo(
-                    icons,
+                    List.of(new ItemStack(Items.BEDROCK)),
                     Component.literal("✖ Unbreakable").withStyle(ChatFormatting.RED)
             );
         }
         if (state.is(BlockTags.LEAVES)) {
-            List icons = new ArrayList();
-            icons.add(new ItemStack(Items.SHEARS));
-            icons.add(new ItemStack(Items.WOODEN_HOE));
-            icons.add(new ItemStack(Items.WOODEN_SWORD));
+            List<ItemStack> icons = List.of(
+                    new ItemStack(Items.SHEARS),
+                    new ItemStack(Items.WOODEN_HOE),
+                    new ItemStack(Items.WOODEN_SWORD)
+            );
             ItemStack held = player.getMainHandItem();
             boolean ok = isHeldToolAny(held, state, "Shears", "Hoe", "Sword");
             Component label = Component.literal(ok ? "✔" : "✖")
@@ -376,9 +351,10 @@ public class TargetInfoHud {
             return new HarvestInfo(icons, label);
         }
         if (state.is(Blocks.COBWEB)) {
-            List icons = new ArrayList();
-            icons.add(new ItemStack(Items.SHEARS));
-            icons.add(new ItemStack(Items.WOODEN_SWORD));
+            List<ItemStack> icons = List.of(
+                    new ItemStack(Items.SHEARS),
+                    new ItemStack(Items.WOODEN_SWORD)
+            );
             ItemStack held = player.getMainHandItem();
             boolean ok = isHeldToolAny(held, state, "Shears", "Sword");
             Component label = Component.literal(ok ? "✔" : "✖")
@@ -386,9 +362,10 @@ public class TargetInfoHud {
             return new HarvestInfo(icons, label);
         }
         if (state.is(Blocks.BAMBOO) || state.is(Blocks.BAMBOO_SAPLING)) {
-            List icons = new ArrayList();
-            icons.add(new ItemStack(Items.WOODEN_SWORD));
-            icons.add(new ItemStack(Items.WOODEN_AXE));
+            List<ItemStack> icons = List.of(
+                    new ItemStack(Items.WOODEN_SWORD),
+                    new ItemStack(Items.WOODEN_AXE)
+            );
             ItemStack held = player.getMainHandItem();
             boolean ok = isHeldToolAny(held, state, "Sword", "Axe");
             Component label = Component.literal(ok ? "✔" : "✖")
@@ -422,19 +399,16 @@ public class TargetInfoHud {
         boolean hasDrops = !state.requiresCorrectToolForDrops() || player.hasCorrectToolForDrops(state);
         boolean isCorrectToolCategory = (toolType == null) || isHeldItemMatchingTool(held, state, toolType);
         boolean canHarvestProperly = hasDrops && isCorrectToolCategory;
-        List icons = new ArrayList();
         ItemStack requiredIcon = getRequiredToolIcon(toolType, tierLevel);
-        if (!requiredIcon.isEmpty()) {
-            icons.add(requiredIcon);
-        }
+        List<ItemStack> icons = requiredIcon.isEmpty() ? List.of() : List.of(requiredIcon);
         Component label = Component.literal(canHarvestProperly ? "✔" : "✖")
                 .withStyle(canHarvestProperly ? ChatFormatting.GREEN : ChatFormatting.RED);
         return new HarvestInfo(icons, label);
     }
     private static boolean isHeldToolAny(ItemStack held, BlockState state, String... toolTypes) {
         if (held.isEmpty()) return false;
-        for (int i = 0; i < toolTypes.length; i++) {
-            if (isHeldItemMatchingTool(held, state, toolTypes[i])) {
+        for (String toolType : toolTypes) {
+            if (isHeldItemMatchingTool(held, state, toolType)) {
                 return true;
             }
         }
@@ -482,26 +456,24 @@ public class TargetInfoHud {
         return ItemStack.EMPTY;
     }
     // =========================================================================
-// ENTITY INSPECTION & LIVE PORTRAIT + HEALTH BAR / HEARTS CARD
-// =========================================================================
+    // ENTITY INSPECTION & LIVE PORTRAIT + HEALTH BAR / HEARTS CARD
+    // =========================================================================
     private static void renderEntityCard(GuiGraphicsExtractor graphics, Font font, Entity entity, HudConfig cfg) {
-        if (entity instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragonPart part && part.parentMob != null) {
+        if (entity instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragonPart part) {
             entity = part.parentMob;
         }
         String entityName = entity.getDisplayName().getString();
         Identifier entityId = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
         String modName = formatNamespace(entityId.getNamespace());
-        boolean isLiving = entity instanceof LivingEntity;
-        if (!isLiving) {
-            List lines = new ArrayList();
+        if (!(entity instanceof LivingEntity living)) {
+            List<Component> lines = new ArrayList<>();
             lines.add(Component.literal(entityName).withStyle(ChatFormatting.WHITE, ChatFormatting.BOLD));
             if (cfg.targetShowModName) {
                 lines.add(Component.literal(modName).withStyle(ChatFormatting.BLUE, ChatFormatting.ITALIC));
             }
             int pad = 6;
             int maxW = 0;
-            for (int i = 0; i < lines.size(); i++) {
-                Component c = (Component) lines.get(i);
+            for (Component c : lines) {
                 maxW = Math.max(maxW, font.width(c));
             }
             int targetW = Math.max(88, pad * 2 + maxW);
@@ -519,12 +491,10 @@ public class TargetInfoHud {
             );
             drawCardBackground(graphics, x, y, panelW, panelH);
             for (int i = 0; i < lines.size(); i++) {
-                Component c = (Component) lines.get(i);
-                graphics.text(font, c, x + pad, y + pad + i * 10, 0xFFFFFFFF, true);
+                graphics.text(font, lines.get(i), x + pad, y + pad + i * 10, 0xFFFFFFFF, true);
             }
             return;
         }
-        LivingEntity living = (LivingEntity) entity;
         float hp = Math.max(0.0f, living.getHealth());
         float maxHp = Math.max(1.0f, living.getMaxHealth());
         float absorption = Math.max(0.0f, living.getAbsorptionAmount());
@@ -560,7 +530,7 @@ public class TargetInfoHud {
             }
         }
         Component animalStatusLine = getAnimalStatusLine(living);
-        List visibleEffects = new ArrayList();
+        List<MobEffectInstance> visibleEffects = new ArrayList<>();
         for (MobEffectInstance inst : living.getActiveEffects()) {
             if (inst.showIcon()) {
                 visibleEffects.add(inst);
@@ -576,18 +546,16 @@ public class TargetInfoHud {
         int portraitGap = 6;
         int barW = 112;
         int barH = 9;
-        int heartsDisplayCount = Math.min(10, Math.max(1, Mth.ceil(maxHp / 2.0f)));
+        int heartsDisplayCount = Math.clamp(Mth.ceil(maxHp / 2.0f), 1, 10);
         int multExtraW = (displayHp > 20 || displayMaxHp > 20) ? 14 : 0;
         int heartsRowW = (heartsDisplayCount * 8 + 1) + 4 + fracW + multExtraW;
         String armorText = armor > 0 ? String.valueOf(armor) : "";
         int armorExtraW = armor > 0 ? (11 + font.width(armorText) + 6) : 0;
         int maxEntityNameW = Math.max(96, 145 - armorExtraW);
         Component entityTitleComp = Component.literal(entityName).withStyle(ChatFormatting.WHITE, ChatFormatting.BOLD);
-        List wrappedEntityTitle = font.split(entityTitleComp, maxEntityNameW);
+        List<net.minecraft.util.FormattedCharSequence> wrappedEntityTitle = font.split(entityTitleComp, maxEntityNameW);
         int maxNameLineW = 0;
-        for (int i = 0; i < wrappedEntityTitle.size(); i++) {
-            net.minecraft.util.FormattedCharSequence seq =
-                    (net.minecraft.util.FormattedCharSequence) wrappedEntityTitle.get(i);
+        for (net.minecraft.util.FormattedCharSequence seq : wrappedEntityTitle) {
             maxNameLineW = Math.max(maxNameLineW, font.width(seq));
         }
         int headerW = maxNameLineW + armorExtraW;
@@ -608,13 +576,11 @@ public class TargetInfoHud {
         }
         int targetW = pad * 2 + portraitSize + portraitGap + rightContentW;
         int targetH = pad * 2 + Math.max(portraitSize, rightContentH);
-        int panelW = morphWidth(targetW);
-        int panelH = morphHeight(targetH);
-        float effectiveScale = 0.75f * Mth.clamp(cfg.targetInfoScale / 100.0f, 0.5f, 2.0f);
-        currentRenderedHeight = Math.round(panelH * effectiveScale);
-        int x = cfg.targetInfoAnchor.resolveX(graphics.guiWidth(), panelW, cfg.targetInfoOffsetX);
-        int y = resolveTargetInfoY(cfg, graphics.guiHeight(), panelH);
-        drawCardBackground(graphics, x, y, panelW, panelH);
+        int[] cardBounds = prepareTargetCard(graphics, cfg, targetW, targetH);
+        int x = cardBounds[0];
+        int y = cardBounds[1];
+        int panelW = cardBounds[2];
+        int panelH = cardBounds[3];
         int portX = x + pad;
         int portY = y + (panelH - portraitSize) / 2;
         renderEntityPortraitBox(graphics, portX, portY, portraitSize, living);
@@ -627,31 +593,27 @@ public class TargetInfoHud {
             Identifier armorTex = CustomArmorHud.getDominantArmorTexture(living);
             graphics.blit(RenderPipelines.GUI_TEXTURED, armorTex, rightX - armorTextW - 11, cursorY - 1, 0, 0, 9, 9, 9, 9);
         }
-        for (int i = 0; i < wrappedEntityTitle.size(); i++) {
-            net.minecraft.util.FormattedCharSequence seq =
-                    (net.minecraft.util.FormattedCharSequence) wrappedEntityTitle.get(i);
+        for (net.minecraft.util.FormattedCharSequence seq : wrappedEntityTitle) {
             graphics.text(font, seq, rightColX, cursorY, 0xFFFFFFFF, true);
             cursorY += 11;
         }
         cursorY += 1;
-        int barX = rightColX;
-        int innerBarW = rightContentW;
         if (cfg.targetEntityUseHearts) {
-            renderEntityHeartsRow(graphics, barX, cursorY, displayHp, displayMaxHp, Mth.ceil(absorption), heartsDisplayCount, fracW);
+            renderEntityHeartsRow(graphics, rightColX, cursorY, displayHp, displayMaxHp, Mth.ceil(absorption), heartsDisplayCount, fracW);
         } else {
-            renderEntityHealthBar(graphics, living, barX, cursorY, innerBarW, barH, hp, maxHp, absorption, displayHp, displayMaxHp, fracW);
+            renderEntityHealthBar(graphics, living, rightColX, cursorY, rightContentW, barH, hp, maxHp, absorption, displayHp, displayMaxHp, fracW);
         }
         cursorY += barH + 3;
         if (animalStatusLine != null) {
-            graphics.text(font, animalStatusLine, barX, cursorY, 0xFFFFFFFF, true);
+            graphics.text(font, animalStatusLine, rightColX, cursorY, 0xFFFFFFFF, true);
             cursorY += 11;
         }
         if (!visibleEffects.isEmpty()) {
             int slotW = 20;
             int count = Math.min(6, visibleEffects.size());
             for (int i = 0; i < count; i++) {
-                MobEffectInstance inst = (MobEffectInstance) visibleEffects.get(i);
-                int slotX = barX + i * slotW;
+                MobEffectInstance inst = visibleEffects.get(i);
+                int slotX = rightColX + i * slotW;
                 Identifier iconSprite = Hud.getMobEffectSprite(inst.getEffect());
                 graphics.blitSprite(RenderPipelines.GUI_TEXTURED, iconSprite, slotX + 3, cursorY, 12, 12);
                 String timer = inst.isInfiniteDuration() ? "∞" : formatEffectTicks(inst.getDuration());
@@ -665,7 +627,7 @@ public class TargetInfoHud {
             cursorY += 22;
         }
         if (cfg.targetShowModName) {
-            graphics.text(font, Component.literal(modName).withStyle(ChatFormatting.BLUE, ChatFormatting.ITALIC), barX, cursorY, 0xFF5599FF, true);
+            graphics.text(font, Component.literal(modName).withStyle(ChatFormatting.BLUE, ChatFormatting.ITALIC), rightColX, cursorY, 0xFF5599FF, true);
         }
     }
     public static void renderEntityPortraitBox(GuiGraphicsExtractor graphics, int x, int y, int size, LivingEntity living) {
@@ -702,10 +664,10 @@ public class TargetInfoHud {
         float rawBaseScale;
         if (renderEntity instanceof net.minecraft.world.entity.monster.cubemob.AbstractCubeMob cubeMob) {
             int cubeSize = Math.max(1, cubeMob.getSize());
-            if (!isBabyKey && cubeSize <= 1) {
+            if (!isBabyKey && cubeSize == 1) {
                 rawBaseScale = 30.0f;
             } else {
-                rawBaseScale = (cubeSize <= 1) ? 22.0f : (30.0f / cubeSize);
+                rawBaseScale = (cubeSize == 1) ? 22.0f : (30.0f / cubeSize);
             }
         } else if (isDragon) {
             rawBaseScale = 8.5f;
@@ -728,7 +690,7 @@ public class TargetInfoHud {
         boolean isLargeFlyer = !isDragon && bbWidth >= 2.5f && bbHeight >= 2.5f;
         if (isDragon) {
             renderShiftX = Math.round(9.0f * effectiveScale);
-            renderShiftY = Math.round(1.0f * effectiveScale);
+            renderShiftY = Math.round(effectiveScale);
             extraBottomDrop = Math.round(4.0f * effectiveScale);
         } else if (renderEntity instanceof net.minecraft.world.entity.monster.cubemob.AbstractCubeMob) {
             extraBottomDrop = Math.round(2.0f * effectiveScale);
@@ -816,25 +778,23 @@ public class TargetInfoHud {
                 float badgePx = (float) Math.sqrt((size * size) / 8.0);
                 float badgeScale = badgePx / 16.0f;
                 int offset = Math.round(badgePx) + 1;
-                graphics.pose().pushMatrix();
-                graphics.pose().translate((float) (x + size - offset), (float) (y + size - offset));
-                graphics.pose().scale(badgeScale, badgeScale);
-                graphics.item(badge, 0, 0);
-                graphics.pose().popMatrix();
+                drawScaledItem(graphics, badge, x + size - offset, y + size - offset, badgeScale);
             }
         }
     }
-    private static final Map PORTRAIT_DUMMY_CACHE = new HashMap();
+
+    private static final Map<EntityType<?>, LivingEntity> PORTRAIT_DUMMY_CACHE = new HashMap<>();
     private static ClientLevel lastDummyLevel = null;
     private static LivingEntity getStationaryPortraitDummy(LivingEntity source) {
-        if (!(source.level() instanceof ClientLevel level)) {
+        ClientLevel level = Minecraft.getInstance().level;
+        if (level == null) {
             return source;
         }
         if (lastDummyLevel != level) {
             PORTRAIT_DUMMY_CACHE.clear();
             lastDummyLevel = level;
         }
-        LivingEntity dummy = (LivingEntity) PORTRAIT_DUMMY_CACHE.get(source.getType());
+        LivingEntity dummy = PORTRAIT_DUMMY_CACHE.get(source.getType());
         if (dummy == null) {
             try {
                 Entity created = source.getType().create(level, net.minecraft.world.entity.EntitySpawnReason.LOAD);
@@ -852,8 +812,7 @@ public class TargetInfoHud {
         if (dummy == null) {
             return source;
         }
-        int idleTicks = (int) (System.currentTimeMillis() / 50L);
-        dummy.tickCount = idleTicks;
+        dummy.tickCount = (int) (System.currentTimeMillis() / 50L);
         if (dummy instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon dragon) {
             if (source instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragon liveDragon) {
                 dragon.oFlapTime = liveDragon.oFlapTime;
@@ -868,16 +827,23 @@ public class TargetInfoHud {
             }
             com.lockjinns.client.config.EntityPortraitConfig.PortraitOverride dragonOverride =
                     com.lockjinns.client.config.EntityPortraitConfig.getOverride(dragon);
-            float dragonYawDeg = 25.0f + (dragonOverride != null ? dragonOverride.lookX * 0.5f : 0.0f);
-            float headLift = 0.12f + (dragonOverride != null ? dragonOverride.lookY * 0.01f : 0.0f);
-            for (int i = 0; i < 64; i++) {
-                dragon.flightHistory.record(i * headLift, dragonYawDeg);
-            }
+            applyDragonFlightHistory(dragon, dragonOverride);
         }
         if (dummy instanceof net.minecraft.world.entity.AgeableMob dummyAge && source instanceof net.minecraft.world.entity.AgeableMob srcAge) {
             dummyAge.setBaby(srcAge.isBaby());
         }
         return dummy;
+    }
+
+    public static void applyDragonFlightHistory(
+            net.minecraft.world.entity.boss.enderdragon.EnderDragon dragon,
+            com.lockjinns.client.config.EntityPortraitConfig.PortraitOverride override
+    ) {
+        float yaw = 25.0f + (override != null ? override.lookX * 0.5f : 0.0f);
+        float pitch = 0.12f + (override != null ? override.lookY * 0.01f : 0.0f);
+        for (int i = 0; i < 64; i++) {
+            dragon.flightHistory.record(i * pitch, yaw);
+        }
     }
     private static void renderEntityHeartsRow(
             GuiGraphicsExtractor graphics,
@@ -930,7 +896,7 @@ public class TargetInfoHud {
             return;
         }
         int color = getHeartLayerColor(tier);
-        Identifier tex = getOrCreateRecoloredHeart(tier, half, color);
+        Identifier tex = CustomHealthHud.getOrCreateRecoloredHeart(half, color);
         if (tex != null) {
             graphics.blit(RenderPipelines.GUI_TEXTURED, tex, x, y, 0, 0, 9, 9, 9, 9);
         } else {
@@ -947,56 +913,7 @@ public class TargetInfoHud {
         if (idx == 4) return 0xFFA855F7;
         return 0xFFFF3B9A;
     }
-    private static Identifier getOrCreateRecoloredHeart(int tier, boolean half, int targetRgb) {
-        String key = "tier_" + tier + "_" + (half ? "half" : "full");
-        Identifier cached = (Identifier) RECOLORED_HEART_CACHE.get(key);
-        if (cached != null) return cached;
-        try {
-            Minecraft mc = Minecraft.getInstance();
-            Identifier sourcePng = half ? HEART_HALF_PNG : HEART_FULL_PNG;
-            java.util.Optional resOpt = mc.getResourceManager().getResource(sourcePng);
-            if (resOpt.isEmpty()) return null;
-            net.minecraft.server.packs.resources.Resource res =
-                    (net.minecraft.server.packs.resources.Resource) resOpt.get();
-            com.mojang.blaze3d.platform.NativeImage img;
-            try (java.io.InputStream in = res.open()) {
-                img = com.mojang.blaze3d.platform.NativeImage.read(in);
-            }
-            float tr = ((targetRgb >>> 16) & 0xFF) / 255.0f;
-            float tg = ((targetRgb >>> 8) & 0xFF) / 255.0f;
-            float tb = (targetRgb & 0xFF) / 255.0f;
-            for (int py = 0; py < img.getHeight(); py++) {
-                for (int px = 0; px < img.getWidth(); px++) {
-                    int argb = img.getPixel(px, py);
-                    int a = (argb >>> 24) & 0xFF;
-                    if (a == 0) continue;
-                    int r = (argb >>> 16) & 0xFF;
-                    int g = (argb >>> 8) & 0xFF;
-                    int b = argb & 0xFF;
-                    boolean isOutline = (r < 40 && g < 40 && b < 40);
-                    boolean isShinePixel = (g > 140 && b > 140);
-                    if (isShinePixel) {
-                        img.setPixel(px, py, (a << 24) | 0x00FFFFFF);
-                    } else if (!isOutline) {
-                        float lum = Mth.clamp(r / 255.0f, 0.25f, 1.0f);
-                        int nr = Mth.clamp(Math.round(tr * lum * 255.0f), 0, 255);
-                        int ng = Mth.clamp(Math.round(tg * lum * 255.0f), 0, 255);
-                        int nb = Mth.clamp(Math.round(tb * lum * 255.0f), 0, 255);
-                        img.setPixel(px, py, (a << 24) | (nr << 16) | (ng << 8) | nb);
-                    }
-                }
-            }
-            Identifier dynId = Identifier.fromNamespaceAndPath("lock-hud", "dynamic/" + key);
-            mc.getTextureManager().register(
-                    dynId,
-                    new net.minecraft.client.renderer.texture.DynamicTexture(() -> key, img)
-            );
-            RECOLORED_HEART_CACHE.put(key, dynId);
-            return dynId;
-        } catch (Exception e) {
-            return null;
-        }
-    }
+
     private static void renderEntityHealthBar(
             GuiGraphicsExtractor graphics,
             LivingEntity living,
@@ -1074,10 +991,10 @@ public class TargetInfoHud {
     private static final Map<java.util.UUID, Long> CLIENT_BABY_SEEN_MS = new HashMap<>();
     private static Entity resolveServerEntityIfIntegrated(Entity clientEntity) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.getSingleplayerServer() == null || clientEntity == null) {
+        if (mc.getSingleplayerServer() == null || mc.level == null || clientEntity == null) {
             return null;
         }
-        var serverLevel = mc.getSingleplayerServer().getLevel(clientEntity.level().dimension());
+        var serverLevel = mc.getSingleplayerServer().getLevel(mc.level.dimension());
         if (serverLevel == null) {
             return null;
         }
@@ -1105,7 +1022,7 @@ public class TargetInfoHud {
                         .withStyle(ChatFormatting.GOLD);
             }
             long now = System.currentTimeMillis();
-            long started = CLIENT_CURING_START_MS.computeIfAbsent(living.getUUID(), k -> now);
+            long started = CLIENT_CURING_START_MS.computeIfAbsent(living.getUUID(), _ -> now);
             int elapsedTicks = (int) ((now - started) / 50L);
             int estRemaining = Math.max(0, 4800 - elapsedTicks);
             return Component.literal("Curing: ~" + formatEffectTicks(estRemaining))
@@ -1138,7 +1055,7 @@ public class TargetInfoHud {
             }
             if (ageable.isBaby()) {
                 long now = System.currentTimeMillis();
-                long seenAt = CLIENT_BABY_SEEN_MS.computeIfAbsent(living.getUUID(), k -> now);
+                long seenAt = CLIENT_BABY_SEEN_MS.computeIfAbsent(living.getUUID(), _ -> now);
                 int elapsedTicks = (int) ((now - seenAt) / 50L);
                 int estRemaining = Math.max(0, 24000 - elapsedTicks);
                 int pct = Mth.clamp(Math.round((elapsedTicks / 24000.0f) * 100.0f), 0, 99);
@@ -1230,57 +1147,66 @@ public class TargetInfoHud {
         }
         return baseY;
     }
-    private static void drawCardBackground(GuiGraphicsExtractor graphics, int x, int y, int width, int height) {
+
+    private static int[] prepareTargetCard(GuiGraphicsExtractor graphics, HudConfig cfg, int targetW, int targetH) {
+        int panelW = morphWidth(targetW);
+        int panelH = morphHeight(targetH);
+        float effectiveScale = 0.75f * Mth.clamp(cfg.targetInfoScale / 100.0f, 0.5f, 2.0f);
+        currentRenderedHeight = Math.round(panelH * effectiveScale);
+        int x = cfg.targetInfoAnchor.resolveX(graphics.guiWidth(), panelW, cfg.targetInfoOffsetX);
+        int y = resolveTargetInfoY(cfg, graphics.guiHeight(), panelH);
+        drawCardBackground(graphics, x, y, panelW, panelH);
+        return new int[]{x, y, panelW, panelH};
+    }
+    private static void drawScaledItem(GuiGraphicsExtractor graphics, ItemStack stack, int x, int y, float scale) {
+        graphics.pose().pushMatrix();
+        graphics.pose().translate((float) x, (float) y);
+        graphics.pose().scale(scale, scale);
+        graphics.item(stack, 0, 0);
+        graphics.pose().popMatrix();
+    }
+
+    public static void drawChamferedBorder(GuiGraphicsExtractor graphics, int x, int y, int width, int height, int topLeftEdge, int bottomRightEdge) {
+        graphics.fill(x + 1, y, x + width - 1, y + 1, topLeftEdge);
+        graphics.fill(x + 1, y + height - 1, x + width - 1, y + height, bottomRightEdge);
+        graphics.fill(x, y + 1, x + 1, y + height - 1, topLeftEdge);
+        graphics.fill(x + width - 1, y + 1, x + width, y + height - 1, bottomRightEdge);
+    }
+
+    private static void drawChamferedBox(GuiGraphicsExtractor graphics, int x, int y, int width, int height, int fillColor, int topLeftEdge, int bottomRightEdge) {
+        graphics.fill(x + 1, y, x + width - 1, y + height, fillColor);
+        graphics.fill(x, y + 1, x + width, y + height - 1, fillColor);
+        drawChamferedBorder(graphics, x, y, width, height, topLeftEdge, bottomRightEdge);
+    }
+
+    public static void drawCardBackground(GuiGraphicsExtractor graphics, int x, int y, int width, int height) {
         graphics.fill(x + 2, y + height, x + width - 1, y + height + 1, 0x26050608);
         graphics.fill(x + width, y + 2, x + width + 1, y + height - 1, 0x26050608);
-        graphics.fill(x + 1, y, x + width - 1, y + height, 0x55101218);
-        graphics.fill(x, y + 1, x + width, y + height - 1, 0x55101218);
-        int midY = y + height / 2;
-        graphics.fill(x + 1, midY, x + width - 1, y + height - 1, 0x1005060A);
-        int topEdge = 0x447C88A6;
-        int bottomEdge = 0x333B4254;
-        graphics.fill(x + 1, y, x + width - 1, y + 1, topEdge);
-        graphics.fill(x + 1, y + height - 1, x + width - 1, y + height, bottomEdge);
-        graphics.fill(x, y + 1, x + 1, y + height - 1, topEdge);
-        graphics.fill(x + width - 1, y + 1, x + width, y + height - 1, bottomEdge);
+        drawChamferedBox(graphics, x, y, width, height, 0x55101218, 0x447C88A6, 0x333B4254);
+        graphics.fill(x + 1, y + height / 2, x + width - 1, y + height - 1, 0x1005060A);
     }
+
     private static void drawChamferedBarFrame(GuiGraphicsExtractor graphics, int x, int y, int width, int height) {
-        graphics.fill(x + 1, y, x + width - 1, y + height, 0xE6090A0E);
-        graphics.fill(x, y + 1, x + width, y + height - 1, 0xE6090A0E);
-        int border = 0x664A5268;
-        graphics.fill(x + 1, y, x + width - 1, y + 1, border);
-        graphics.fill(x + 1, y + height - 1, x + width - 1, y + height, border);
-        graphics.fill(x, y + 1, x + 1, y + height - 1, border);
-        graphics.fill(x + width - 1, y + 1, x + width, y + height - 1, border);
+        drawChamferedBox(graphics, x, y, width, height, 0xE6090A0E, 0x664A5268, 0x664A5268);
     }
+
     private static void drawPortraitFrame(GuiGraphicsExtractor graphics, int x, int y, int width, int height) {
-        graphics.fill(x + 1, y, x + width - 1, y + height, 0x6664728C);
-        graphics.fill(x, y + 1, x + width, y + height - 1, 0x6664728C);
+        drawChamferedBox(graphics, x, y, width, height, 0x6664728C, 0x99A3B3CC, 0x99A3B3CC);
         graphics.fill(x + 1, y + 1, x + width - 1, y + height / 2, 0x26CBD5E1);
-        int border = 0x99A3B3CC;
-        graphics.fill(x + 1, y, x + width - 1, y + 1, border);
-        graphics.fill(x + 1, y + height - 1, x + width - 1, y + height, border);
-        graphics.fill(x, y + 1, x + 1, y + height - 1, border);
-        graphics.fill(x + width - 1, y + 1, x + width, y + height - 1, border);
     }
     private static int getEntityHostility(LivingEntity living) {
-        if (living instanceof net.minecraft.world.entity.TamableAnimal) {
-            net.minecraft.world.entity.TamableAnimal tamable =
-                    (net.minecraft.world.entity.TamableAnimal) living;
+        if (living instanceof net.minecraft.world.entity.TamableAnimal tamable) {
             if (tamable.isTame()) {
                 return 0;
             }
         }
         boolean clientAggro = false;
-        if (living instanceof net.minecraft.world.entity.Mob) {
-            net.minecraft.world.entity.Mob mob = (net.minecraft.world.entity.Mob) living;
+        if (living instanceof net.minecraft.world.entity.Mob mob) {
             if (mob.isAggressive() || mob.getTarget() != null) {
                 clientAggro = true;
             }
         }
-        if (living instanceof net.minecraft.world.entity.NeutralMob) {
-            net.minecraft.world.entity.NeutralMob neutral =
-                    (net.minecraft.world.entity.NeutralMob) living;
+        if (living instanceof net.minecraft.world.entity.NeutralMob neutral) {
             if (neutral.isAngry() || clientAggro || living.hurtTime > 0) {
                 return 2;
             }
@@ -1326,26 +1252,7 @@ public class TargetInfoHud {
         if (namespace == null || namespace.isEmpty()) {
             return "Minecraft";
         }
-        String[] parts = namespace.split("[_-]");
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < parts.length; i++) {
-            String p = parts[i];
-            if (p.isEmpty()) {
-                continue;
-            }
-            if (!sb.isEmpty()) {
-                sb.append(' ');
-            }
-            sb.append(p.substring(0, 1).toUpperCase(Locale.ROOT)).append(p.substring(1));
-        }
-        return sb.toString();
+        return com.lockjinns.client.config.EntityPortraitConfig.toTitleCase(namespace, "[_-]");
     }
-    private static class HarvestInfo {
-        final List toolIcons;
-        final Component label;
-        HarvestInfo(List toolIcons, Component label) {
-            this.toolIcons = toolIcons;
-            this.label = label;
-        }
-    }
+    private record HarvestInfo(List<ItemStack> toolIcons, Component label) {}
 }

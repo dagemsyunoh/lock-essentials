@@ -1,7 +1,6 @@
 package com.lockjinns.client.hud;
 
 import com.lockjinns.client.config.HudConfig;
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -77,9 +76,7 @@ public class PickupNotifierHud {
             addStackCount(currentCounts, inv.getItem(i));
         }
 
-        if (player.containerMenu != null) {
-            addStackCount(currentCounts, player.containerMenu.getCarried());
-        }
+        addStackCount(currentCounts, player.containerMenu.getCarried());
 
         if (trackedPlayer != player) {
             trackedPlayer = player;
@@ -185,9 +182,9 @@ public class PickupNotifierHud {
             }
         }
 
-        ENTRIES.add(0, new PickupEntry(id, sample, amount, DISPLAY_TICKS));
+        ENTRIES.addFirst(new PickupEntry(id, sample, amount, DISPLAY_TICKS));
         while (ENTRIES.size() > MAX_ENTRIES) {
-            ENTRIES.remove(ENTRIES.size() - 1);
+            ENTRIES.removeLast();
         }
     }
 
@@ -200,7 +197,7 @@ public class PickupNotifierHud {
         return ENTRIES.size() * ICON_SIZE + Math.max(0, ENTRIES.size() - 1) * ENTRY_GAP;
     }
 
-    public static void render(GuiGraphicsExtractor graphics, DeltaTracker tickCounter) {
+    public static void render(GuiGraphicsExtractor graphics) {
         HudConfig cfg = HudConfig.INSTANCE;
         if (!cfg.pickupEnabled || ENTRIES.isEmpty()) {
             HudLayoutManager.resetModule(HudLayoutManager.Module.PICKUP);
@@ -272,8 +269,8 @@ public class PickupNotifierHud {
             int iconY = currentY + Math.max(0, (wrapped.height - ICON_SIZE) / 2);
 
             int maxLineW = 0;
-            for (int lineIdx = 0; lineIdx < wrapped.lines.size(); lineIdx++) {
-                maxLineW = Math.max(maxLineW, font.width((FormattedCharSequence) wrapped.lines.get(lineIdx)));
+            for (FormattedCharSequence line : wrapped.lines) {
+                maxLineW = Math.max(maxLineW, font.width(line));
             }
             int contentW = ICON_SIZE + ICON_GAP + maxLineW;
             int padX = 4;
@@ -283,13 +280,13 @@ public class PickupNotifierHud {
             int boxX = alignRight ? (baseX + panelWidth - boxW) : baseX;
             int boxY = currentY - padY;
 
-            drawPickupCard(graphics, boxX, boxY, boxW, boxH, alphaRatio);
+            HeldItemTooltipHud.drawCard(graphics, boxX, boxY, boxW, boxH, alphaRatio, 0x3A4152);
 
             if (alignRight) {
                 int rightEdge = baseX + panelWidth - padX;
                 graphics.item(entry.stack, rightEdge - ICON_SIZE, iconY);
                 for (int lineIdx = 0; lineIdx < wrapped.lines.size(); lineIdx++) {
-                    FormattedCharSequence line = (FormattedCharSequence) wrapped.lines.get(lineIdx);
+                    FormattedCharSequence line = wrapped.lines.get(lineIdx);
                     int lineWidth = font.width(line);
                     graphics.text(font, line, rightEdge - ICON_SIZE - ICON_GAP - lineWidth, textStartY + lineIdx * LINE_HEIGHT, textColor, true);
                 }
@@ -297,40 +294,14 @@ public class PickupNotifierHud {
                 int leftEdge = baseX + padX;
                 graphics.item(entry.stack, leftEdge, iconY);
                 for (int lineIdx = 0; lineIdx < wrapped.lines.size(); lineIdx++) {
-                    FormattedCharSequence line = (FormattedCharSequence) wrapped.lines.get(lineIdx);
+                    FormattedCharSequence line = wrapped.lines.get(lineIdx);
                     graphics.text(font, line, leftEdge + ICON_SIZE + ICON_GAP, textStartY + lineIdx * LINE_HEIGHT, textColor, true);
                 }
             }
             currentY += wrapped.height + ENTRY_GAP + 2;
         }
     }
-
-    private static void drawPickupCard(GuiGraphicsExtractor graphics, int x, int y, int w, int h, float alphaRatio) {
-        int bgAlpha = Math.max(15, Math.round(0xAA * alphaRatio));
-        int borderAlpha = Math.max(20, Math.round(0x88 * alphaRatio));
-        int bg = (bgAlpha << 24) | 0x101218;
-        int border = (borderAlpha << 24) | 0x3A4152;
-
-        // Chamfered 1px-corner dark card matching TargetInfoHud
-        graphics.fill(x + 1, y, x + w - 1, y + h, bg);
-        graphics.fill(x, y + 1, x + 1, y + h - 1, bg);
-        graphics.fill(x + w - 1, y + 1, x + w, y + h - 1, bg);
-
-        graphics.fill(x + 1, y, x + w - 1, y + 1, border);
-        graphics.fill(x + 1, y + h - 1, x + w - 1, y + h, border);
-        graphics.fill(x, y + 1, x + 1, y + h - 1, border);
-        graphics.fill(x + w - 1, y + 1, x + w, y + h - 1, border);
-    }
-    private static class WrappedEntry {
-        final PickupEntry entry;
-        final List lines;
-        final int height;
-        WrappedEntry(PickupEntry entry, List lines, int height) {
-            this.entry = entry;
-            this.lines = lines;
-            this.height = height;
-        }
-    }
+    private record WrappedEntry(PickupEntry entry, List<FormattedCharSequence> lines, int height) {}
     private static class PickupEntry {
         final Identifier itemId;
         final ItemStack stack;

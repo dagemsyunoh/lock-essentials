@@ -1,8 +1,6 @@
 package com.lockjinns.client.hud;
 
 import com.lockjinns.client.config.HudConfig;
-
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -62,8 +60,7 @@ public class WorldInfoHud {
     // =========================================================
 
     public static void render(
-            GuiGraphicsExtractor graphics,
-            DeltaTracker tickCounter
+            GuiGraphicsExtractor graphics
     ) {
         HudConfig cfg = HudConfig.INSTANCE;
 
@@ -185,46 +182,22 @@ public class WorldInfoHud {
                 cfg.infoPanelOffsetY
         );
 
-        // =====================================================
-        // LINE 1: MAP ICON + COORDINATES / BIOME
-        // =====================================================
+        y = drawInfoRow(graphics, font, cfg, x, y, MAP_ITEM, locationText, WHITE);
+        y = drawInfoRow(graphics, font, cfg, x, y, COMPASS_ITEM, directionText, LIGHT_GRAY);
+        drawInfoRow(graphics, font, cfg, x, y, CLOCK_ITEM, timeText, CLOCK_COLOR);
+    }
 
-        if (renderMapRow) {
-            int rowX = x;
-            if (cfg.infoShowIcons) {
-                graphics.item(MAP_ITEM, rowX, y);
-                rowX += ICON_SIZE + ICON_TEXT_GAP;
-            }
-            graphics.text(font, locationText, rowX, y + 4, WHITE, true);
-            y += ROW_HEIGHT;
+    private static int drawInfoRow(GuiGraphicsExtractor graphics, Font font, HudConfig cfg, int x, int y, ItemStack icon, String text, int color) {
+        if (text == null) {
+            return y;
         }
-
-        // =====================================================
-        // LINE 2: COMPASS ICON + DIRECTION
-        // =====================================================
-
-        if (renderCompassRow) {
-            int rowX = x;
-            if (cfg.infoShowIcons) {
-                graphics.item(COMPASS_ITEM, rowX, y);
-                rowX += ICON_SIZE + ICON_TEXT_GAP;
-            }
-            graphics.text(font, directionText, rowX, y + 4, LIGHT_GRAY, true);
-            y += ROW_HEIGHT;
+        int rowX = x;
+        if (cfg.infoShowIcons) {
+            graphics.item(icon, rowX, y);
+            rowX += ICON_SIZE + ICON_TEXT_GAP;
         }
-
-        // =====================================================
-        // LINE 3: CLOCK ICON + DAY COUNTER / TIME
-        // =====================================================
-
-        if (renderClockRow) {
-            int rowX = x;
-            if (cfg.infoShowIcons) {
-                graphics.item(CLOCK_ITEM, rowX, y);
-                rowX += ICON_SIZE + ICON_TEXT_GAP;
-            }
-            graphics.text(font, timeText, rowX, y + 4, CLOCK_COLOR, true);
-        }
+        graphics.text(font, text, rowX, y + 4, color, true);
+        return y + ROW_HEIGHT;
     }
 
     // =========================================================
@@ -300,6 +273,7 @@ public class WorldInfoHud {
     private static long lastKnownOverworldDayTime = 0L;
     private static long lastKnownOverworldRealMs = 0L;
 
+    @SuppressWarnings("resource")
     private static long resolveAuthoritativeDayTime(Minecraft mc, ClientLevel level, boolean hasNaturalClock) {
         if (hasNaturalClock) {
             long dt = level.getDefaultClockTime();
@@ -308,13 +282,10 @@ public class WorldInfoHud {
             return dt;
         }
         if (mc.getSingleplayerServer() != null) {
-            var overworld = mc.getSingleplayerServer().overworld();
-            if (overworld != null) {
-                long dt = overworld.getDefaultClockTime();
-                lastKnownOverworldDayTime = dt;
-                lastKnownOverworldRealMs = System.currentTimeMillis();
-                return dt;
-            }
+            long dt = mc.getSingleplayerServer().overworld().getDefaultClockTime();
+            lastKnownOverworldDayTime = dt;
+            lastKnownOverworldRealMs = System.currentTimeMillis();
+            return dt;
         }
         if (lastKnownOverworldRealMs > 0L) {
             long elapsedTicks = (System.currentTimeMillis() - lastKnownOverworldRealMs) / 50L;
@@ -325,9 +296,17 @@ public class WorldInfoHud {
     private static String getDimensionName(ClientLevel level) {
         Identifier id = level.dimension().identifier();
         if ("minecraft".equals(id.getNamespace())) {
-            if ("the_nether".equals(id.getPath())) return "The Nether";
-            if ("the_end".equals(id.getPath())) return "The End";
-            if ("overworld".equals(id.getPath())) return "Overworld";
+            switch (id.getPath()) {
+                case "the_nether" -> {
+                    return "The Nether";
+                }
+                case "the_end" -> {
+                    return "The End";
+                }
+                case "overworld" -> {
+                    return "Overworld";
+                }
+            }
         }
         String translationKey = "dimension." + id.getNamespace() + "." + id.getPath().replace('/', '.');
         String translated = Component.translatable(translationKey).getString();

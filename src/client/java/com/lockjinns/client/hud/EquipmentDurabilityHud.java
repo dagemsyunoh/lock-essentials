@@ -2,7 +2,6 @@ package com.lockjinns.client.hud;
 
 import com.lockjinns.client.config.DurabilityDisplayMode;
 import com.lockjinns.client.config.HudConfig;
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -21,7 +20,7 @@ import java.util.List;
 
 public class EquipmentDurabilityHud {
 
-    public static void render(GuiGraphicsExtractor graphics, DeltaTracker tickCounter) {
+    public static void render(GuiGraphicsExtractor graphics) {
         HudConfig cfg = HudConfig.INSTANCE;
         if (!cfg.durabilityEnabled) {
             HudLayoutManager.resetModule(HudLayoutManager.Module.DURABILITY);
@@ -36,7 +35,7 @@ public class EquipmentDurabilityHud {
         }
 
         Font font = mc.font;
-        List entries = new ArrayList();
+        List<HudEntry> entries = new ArrayList<>();
 
         // 1. Standard 4 Armor Slots
         entries.add(buildSlotEntry(player.getItemBySlot(EquipmentSlot.HEAD), cfg));
@@ -93,7 +92,7 @@ public class EquipmentDurabilityHud {
                 net.minecraft.resources.Identifier.withDefaultNamespace("hud/hotbar_offhand_left");
 
         for (int i = 0; i < entries.size(); i++) {
-            HudEntry entry = (HudEntry) entries.get(i);
+            HudEntry entry = entries.get(i);
             int y = startY + i * (slotSize + spacing);
 
             // Render exact 22x22 vanilla offhand/hotbar slot box
@@ -145,22 +144,25 @@ public class EquipmentDurabilityHud {
         renderOffhandHotbarText(graphics, player, cfg);
     }
 
-    private static int drawTinyEntryValue(GuiGraphicsExtractor graphics, int startX, int y, int value, int secondaryValue, EntryType type, int color) {
+    private static void drawTinyEntryValue(GuiGraphicsExtractor graphics, int startX, int y, int value, int secondaryValue, EntryType type, int color) {
         if (type == EntryType.AMMO_FRACTION || type == EntryType.RAW) {
             String numStr = String.valueOf(Math.max(0, value));
             String denStr = String.valueOf(Math.max(0, secondaryValue));
             int fracW = (numStr.length() + 1 + denStr.length()) * 4 - 1;
-            return NumberRenderer.drawTinyFraction(graphics, startX + fracW, y - 2, value, secondaryValue, color);
+            NumberRenderer.drawTinyFraction(graphics, startX + fracW, y - 2, value, secondaryValue, color);
+            return;
         }
         if (type == EntryType.PERCENT) {
-            return NumberRenderer.drawTinyPercentLeftAligned(graphics, startX, y, value, color);
+            NumberRenderer.drawTinyPercentLeftAligned(graphics, startX, y, value, color);
+            return;
         }
         if (type == EntryType.TOTEM_COUNT) {
-            return NumberRenderer.drawTinyMultiplierLeftAligned(graphics, startX, y, value, color);
+            NumberRenderer.drawTinyMultiplierLeftAligned(graphics, startX, y, value, color);
+            return;
         }
         String str = String.valueOf(Math.max(0, value));
         int w = str.length() * 4 - 1;
-        return NumberRenderer.drawTinyNumberRightAligned(graphics, startX + w, y, value, color);
+        NumberRenderer.drawTinyNumberRightAligned(graphics, startX + w, y, value, color);
     }
 
     private static void renderOffhandHotbarText(GuiGraphicsExtractor graphics, LocalPlayer player, HudConfig cfg) {
@@ -188,13 +190,11 @@ public class EquipmentDurabilityHud {
         } else if (offHand.is(Items.TOTEM_OF_UNDYING)) {
             type = EntryType.TOTEM_COUNT;
             value = countTotalTotems(player);
-            color = 0xFFFFFFFF;
         } else if (isAmmoItem(offHand)) {
             AmmoSummary ammo = countHeldAmmo(player, offHand);
             type = EntryType.AMMO_FRACTION;
             value = ammo.sameCount;
             secondaryValue = ammo.totalCount;
-            color = 0xFFFFFFFF;
         }
 
         if (type == EntryType.NONE) return;
@@ -258,9 +258,10 @@ public class EquipmentDurabilityHud {
                 total += s.getCount();
             }
         }
-        ItemStack off = player.getOffhandItem();
-        if (off.is(Items.TOTEM_OF_UNDYING) && !isOffhandIncludedInContainer(inv, off)) {
-            total += off.getCount();
+        for (ItemStack s : collectInventoryStacks(player)) {
+            if (s.is(Items.TOTEM_OF_UNDYING)) {
+                total += s.getCount();
+            }
         }
         return Math.max(1, total);
     }
@@ -269,29 +270,19 @@ public class EquipmentDurabilityHud {
         return !stack.isEmpty() && (stack.is(ItemTags.ARROWS) || stack.is(Items.FIREWORK_ROCKET));
     }
 
+    private static boolean isInvalidAmmoStack(ItemStack s, boolean includeFireworks) {
+        return !s.is(ItemTags.ARROWS) && (!includeFireworks || !s.is(Items.FIREWORK_ROCKET));
+    }
+
     private static AmmoSummary countHeldAmmo(LocalPlayer player, ItemStack heldAmmo) {
         boolean includeFireworks = heldAmmo.is(Items.FIREWORK_ROCKET);
         int sameCount = 0;
         int totalCount = 0;
-        Inventory inv = player.getInventory();
-        for (int i = 0; i < inv.getContainerSize(); i++) {
-            ItemStack s = inv.getItem(i);
-            if (s.isEmpty()) continue;
-            boolean isValidAmmo = s.is(ItemTags.ARROWS) || (includeFireworks && s.is(Items.FIREWORK_ROCKET));
-            if (!isValidAmmo) continue;
+        for (ItemStack s : collectInventoryStacks(player)) {
+            if (isInvalidAmmoStack(s, includeFireworks)) continue;
             totalCount += s.getCount();
             if (ItemStack.isSameItemSameComponents(s, heldAmmo)) {
                 sameCount += s.getCount();
-            }
-        }
-        ItemStack off = player.getOffhandItem();
-        if (!off.isEmpty() && !isOffhandIncludedInContainer(inv, off)) {
-            boolean isValidAmmo = off.is(ItemTags.ARROWS) || (includeFireworks && off.is(Items.FIREWORK_ROCKET));
-            if (isValidAmmo) {
-                totalCount += off.getCount();
-                if (ItemStack.isSameItemSameComponents(off, heldAmmo)) {
-                    sameCount += off.getCount();
-                }
             }
         }
         return new AmmoSummary(heldAmmo.copyWithCount(1), sameCount, totalCount);
@@ -305,31 +296,14 @@ public class EquipmentDurabilityHud {
         int sameCount = 0;
         int totalCount = 0;
         ItemStack fallbackIcon = ItemStack.EMPTY;
-        Inventory inv = player.getInventory();
-        for (int i = 0; i < inv.getContainerSize(); i++) {
-            ItemStack s = inv.getItem(i);
-            if (s.isEmpty()) continue;
-            boolean isValidAmmo = s.is(ItemTags.ARROWS) || (includeFireworks && s.is(Items.FIREWORK_ROCKET));
-            if (!isValidAmmo) continue;
+        for (ItemStack s : collectInventoryStacks(player)) {
+            if (isInvalidAmmoStack(s, includeFireworks)) continue;
             totalCount += s.getCount();
             if (fallbackIcon.isEmpty()) {
                 fallbackIcon = s.copyWithCount(1);
             }
             if (!activeAmmo.isEmpty() && ItemStack.isSameItemSameComponents(s, activeAmmo)) {
                 sameCount += s.getCount();
-            }
-        }
-        ItemStack off = player.getOffhandItem();
-        if (!off.isEmpty() && !isOffhandIncludedInContainer(inv, off)) {
-            boolean isValidAmmo = off.is(ItemTags.ARROWS) || (includeFireworks && off.is(Items.FIREWORK_ROCKET));
-            if (isValidAmmo) {
-                totalCount += off.getCount();
-                if (fallbackIcon.isEmpty()) {
-                    fallbackIcon = off.copyWithCount(1);
-                }
-                if (!activeAmmo.isEmpty() && ItemStack.isSameItemSameComponents(off, activeAmmo)) {
-                    sameCount += off.getCount();
-                }
             }
         }
         if (activeAmmo.isEmpty() && !fallbackIcon.isEmpty()) {
@@ -339,28 +313,40 @@ public class EquipmentDurabilityHud {
         ItemStack displayIcon = !activeAmmo.isEmpty() ? activeAmmo.copyWithCount(1) : new ItemStack(Items.ARROW);
         return new AmmoSummary(displayIcon, sameCount, totalCount);
     }
+
     private static int countMatchingStack(LocalPlayer player, ItemStack target) {
         int count = 0;
-        Inventory inv = player.getInventory();
-        for (int i = 0; i < inv.getContainerSize(); i++) {
-            ItemStack s = inv.getItem(i);
-            if (!s.isEmpty() && ItemStack.isSameItemSameComponents(s, target)) {
+        for (ItemStack s : collectInventoryStacks(player)) {
+            if (ItemStack.isSameItemSameComponents(s, target)) {
                 count += s.getCount();
             }
         }
-        ItemStack off = player.getOffhandItem();
-        if (!off.isEmpty() && !isOffhandIncludedInContainer(inv, off) && ItemStack.isSameItemSameComponents(off, target)) {
-            count += off.getCount();
-        }
         return count;
     }
-    private static boolean isOffhandIncludedInContainer(Inventory inv, ItemStack off) {
+
+    private static List<ItemStack> collectInventoryStacks(LocalPlayer player) {
+        Inventory inv = player.getInventory();
+        List<ItemStack> stacks = new ArrayList<>(inv.getContainerSize() + 1);
         for (int i = 0; i < inv.getContainerSize(); i++) {
-            if (inv.getItem(i) == off) {
-                return true;
+            ItemStack s = inv.getItem(i);
+            if (!s.isEmpty()) {
+                stacks.add(s);
             }
         }
-        return false;
+        ItemStack off = player.getOffhandItem();
+        if (!off.isEmpty() && isOffhandSeparate(inv, off)) {
+            stacks.add(off);
+        }
+        return stacks;
+    }
+
+    private static boolean isOffhandSeparate(Inventory inv, ItemStack off) {
+        for (int i = 0; i < inv.getContainerSize(); i++) {
+            if (inv.getItem(i) == off) {
+                return false;
+            }
+        }
+        return true;
     }
     private static int getDurabilityColor(float ratio) {
         if (ratio > 0.60f) return 0xFF55FF55;
@@ -374,32 +360,15 @@ public class EquipmentDurabilityHud {
         TOTEM_COUNT,
         AMMO_FRACTION
     }
-    private static class HudEntry {
-        final ItemStack icon;
-        final int value;
-        final int secondaryValue;
-        final EntryType type;
-        final int color;
-        final boolean drawItemDecorations;
-        final boolean smallIconRow;
-        HudEntry(ItemStack icon, int value, int secondaryValue, EntryType type, int color, boolean drawItemDecorations, boolean smallIconRow) {
-            this.icon = icon;
-            this.value = value;
-            this.secondaryValue = secondaryValue;
-            this.type = type;
-            this.color = color;
-            this.drawItemDecorations = drawItemDecorations;
-            this.smallIconRow = smallIconRow;
-        }
-    }
-    private static class AmmoSummary {
-        final ItemStack displayIcon;
-        final int sameCount;
-        final int totalCount;
-        AmmoSummary(ItemStack displayIcon, int sameCount, int totalCount) {
-            this.displayIcon = displayIcon;
-            this.sameCount = sameCount;
-            this.totalCount = totalCount;
-        }
-    }
+    private record HudEntry(
+            ItemStack icon,
+            int value,
+            int secondaryValue,
+            EntryType type,
+            int color,
+            boolean drawItemDecorations,
+            boolean smallIconRow
+    ) {}
+
+    private record AmmoSummary(ItemStack displayIcon, int sameCount, int totalCount) {}
 }

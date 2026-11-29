@@ -62,11 +62,11 @@ public class NumberRenderer {
         int opaqueColor = ARGB.opaque(textColor);
 
         for (int i = 0; i < digits.length; i++) {
-            drawBorderedSprite(graphics, 3, 5, drawX - 4 * i, posY + 2, 5 * digits[i], 0, opaqueColor);
+            drawBorderedSprite(graphics, drawX - 4 * i, posY + 2, 5 * digits[i], 0, opaqueColor);
         }
 
         // Draw 'x' character at UV (0, 7)
-        drawBorderedSprite(graphics, 3, 5, drawX + 4, posY + 2, 0, 7, opaqueColor);
+        drawBorderedSprite(graphics, drawX + 4, posY + 2, 0, 7, opaqueColor);
     }
 
     /**
@@ -77,51 +77,29 @@ public class NumberRenderer {
 
         String str = String.valueOf(Math.max(0, value));
         int totalWidth = str.length() * 4 - 1;
-        int cursorX = centerX - (totalWidth / 2);
-        int opaqueColor = ARGB.opaque(textColor);
-
-        for (int i = 0; i < str.length(); i++) {
-            int digit = str.charAt(i) - '0';
-            drawBorderedSprite(graphics, 3, 5, cursorX, posY, 5 * digit, 0, opaqueColor);
-            cursorX += 4;
-        }
+        drawDigitString(graphics, centerX - (totalWidth / 2), posY, str, ARGB.opaque(textColor));
     }
 
     /**
      * Draws a single integer right-aligned so its rightmost pixel ends at rightEdgeX using tiny_numbers.png (3x5 digits).
      */
-    public static int drawTinyNumberRightAligned(GuiGraphicsExtractor graphics, int rightEdgeX, int posY, int value, int textColor) {
+    public static void drawTinyNumberRightAligned(GuiGraphicsExtractor graphics, int rightEdgeX, int posY, int value, int textColor) {
         ensureTextureDimensions();
 
         String str = String.valueOf(Math.max(0, value));
         int totalWidth = str.length() * 4 - 1;
-        int cursorX = rightEdgeX - totalWidth;
-        int opaqueColor = ARGB.opaque(textColor);
-
-        for (int i = 0; i < str.length(); i++) {
-            int digit = str.charAt(i) - '0';
-            drawBorderedSprite(graphics, 3, 5, cursorX, posY, 5 * digit, 0, opaqueColor);
-            cursorX += 4;
-        }
-
-        return totalWidth;
+        drawDigitString(graphics, rightEdgeX - totalWidth, posY, str, ARGB.opaque(textColor));
     }
 
     /**
      * Draws an integer followed by '%' (e.g., "97%") left-aligned starting at startX using tiny_numbers.png.
      */
-    public static int drawTinyPercentLeftAligned(GuiGraphicsExtractor graphics, int startX, int posY, int percent, int textColor) {
+    public static void drawTinyPercentLeftAligned(GuiGraphicsExtractor graphics, int startX, int posY, int percent, int textColor) {
         ensureTextureDimensions();
 
         String str = String.valueOf(Math.max(0, percent));
-        int cursorX = startX;
         int opaqueColor = ARGB.opaque(textColor);
-
-        for (int i = 0; i < str.length(); i++) {
-            int digit = str.charAt(i) - '0';
-            drawBorderedSprite(graphics, 3, 5, cursorX, posY, 5 * digit, 0, opaqueColor);
-            cursorX += 4;
-        }
+        int cursorX = drawDigitString(graphics, startX, posY, str, opaqueColor);
 
         // Crisp 3x5 '%' glyph
         drawPixelWithOutline(graphics, cursorX, posY, opaqueColor, 0xFF000000);
@@ -134,40 +112,27 @@ public class NumberRenderer {
         graphics.fill(cursorX + 1, posY + 2, cursorX + 2, posY + 3, opaqueColor);
         graphics.fill(cursorX, posY + 3, cursorX + 1, posY + 4, opaqueColor);
         graphics.fill(cursorX + 2, posY + 4, cursorX + 3, posY + 5, opaqueColor);
-
-        return (cursorX + 3) - startX;
     }
 
     /**
      * Draws "x" followed by an integer (e.g., "x3") using tiny_numbers.png.
      */
-    public static int drawTinyMultiplierLeftAligned(GuiGraphicsExtractor graphics, int startX, int posY, int count, int textColor) {
+    public static void drawTinyMultiplierLeftAligned(GuiGraphicsExtractor graphics, int startX, int posY, int count, int textColor) {
         ensureTextureDimensions();
 
         String str = String.valueOf(Math.max(0, count));
-        int cursorX = startX;
         int opaqueColor = ARGB.opaque(textColor);
 
         // Draw 'x' character at UV (0, 7)
-        drawBorderedSprite(graphics, 3, 5, cursorX, posY, 0, 7, opaqueColor);
-        cursorX += 4;
-
-        for (int i = 0; i < str.length(); i++) {
-            int digit = str.charAt(i) - '0';
-            drawBorderedSprite(graphics, 3, 5, cursorX, posY, 5 * digit, 0, opaqueColor);
-            cursorX += 4;
-        }
-
-        return (cursorX - 1) - startX;
+        drawBorderedSprite(graphics, startX, posY, 0, 7, opaqueColor);
+        drawDigitString(graphics, startX + 4, posY, str, opaqueColor);
     }
 
     /**
      * Draws a tiny fraction (e.g. "36/20" or "25/35") right-aligned to rightEdgeX using tiny_numbers.png digits
      * and a crisp 3x3 pixel-art '/' aligned to the bottom baseline with a 1px black outline.
-     *
-     * @return total pixel width drawn
      */
-    public static int drawTinyFraction(GuiGraphicsExtractor graphics, int rightEdgeX, int posY, int numerator, int denominator, int textColor) {
+    public static void drawTinyFraction(GuiGraphicsExtractor graphics, int rightEdgeX, int posY, int numerator, int denominator, int textColor) {
         ensureTextureDimensions();
 
         String numStr = String.valueOf(Math.max(0, numerator));
@@ -180,23 +145,23 @@ public class NumberRenderer {
         int glyphY = posY + 2;
         int opaqueColor = ARGB.opaque(textColor);
 
-        for (int i = 0; i < numStr.length(); i++) {
-            int digit = numStr.charAt(i) - '0';
-            drawBorderedSprite(graphics, 3, 5, cursorX, glyphY, 5 * digit, 0, opaqueColor);
-            cursorX += 4;
-        }
+        cursorX = drawDigitString(graphics, cursorX, glyphY, numStr, opaqueColor);
 
         // Crisp 3x3 pixel-art '/' aligned to the bottom baseline
         drawBorderedSlash3x3(graphics, cursorX, glyphY + 2, opaqueColor);
         cursorX += 4;
 
-        for (int i = 0; i < denStr.length(); i++) {
-            int digit = denStr.charAt(i) - '0';
-            drawBorderedSprite(graphics, 3, 5, cursorX, glyphY, 5 * digit, 0, opaqueColor);
+        drawDigitString(graphics, cursorX, glyphY, denStr, opaqueColor);
+    }
+
+    private static int drawDigitString(GuiGraphicsExtractor graphics, int startX, int posY, String digitsStr, int opaqueColor) {
+        int cursorX = startX;
+        for (int i = 0; i < digitsStr.length(); i++) {
+            int digit = digitsStr.charAt(i) - '0';
+            drawBorderedSprite(graphics, cursorX, posY, 5 * digit, 0, opaqueColor);
             cursorX += 4;
         }
-
-        return totalWidth;
+        return cursorX;
     }
 
     private static void drawBorderedSlash3x3(GuiGraphicsExtractor graphics, int x, int y, int color) {
@@ -219,15 +184,15 @@ public class NumberRenderer {
         graphics.fill(px, py, px + 1, py + 1, color);
     }
 
-    private static void drawBorderedSprite(GuiGraphicsExtractor graphics, int width, int height, int posX, int posY, int textureX, int textureY, int textColor) {
+    private static void drawBorderedSprite(GuiGraphicsExtractor graphics, int posX, int posY, int textureX, int textureY, int textColor) {
         int outlineColor = ARGB.opaque(0x000000);
         int tw = cachedTexWidth;
         int th = cachedTexHeight;
 
-        graphics.blit(RenderPipelines.GUI_TEXTURED, TINY_NUMBERS_LOCATION, posX - 1, posY, (float) textureX, (float) textureY, width, height, tw, th, outlineColor);
-        graphics.blit(RenderPipelines.GUI_TEXTURED, TINY_NUMBERS_LOCATION, posX + 1, posY, (float) textureX, (float) textureY, width, height, tw, th, outlineColor);
-        graphics.blit(RenderPipelines.GUI_TEXTURED, TINY_NUMBERS_LOCATION, posX, posY - 1, (float) textureX, (float) textureY, width, height, tw, th, outlineColor);
-        graphics.blit(RenderPipelines.GUI_TEXTURED, TINY_NUMBERS_LOCATION, posX, posY + 1, (float) textureX, (float) textureY, width, height, tw, th, outlineColor);
-        graphics.blit(RenderPipelines.GUI_TEXTURED, TINY_NUMBERS_LOCATION, posX, posY, (float) textureX, (float) textureY, width, height, tw, th, textColor);
+        graphics.blit(RenderPipelines.GUI_TEXTURED, TINY_NUMBERS_LOCATION, posX - 1, posY, (float) textureX, (float) textureY, 3, 5, tw, th, outlineColor);
+        graphics.blit(RenderPipelines.GUI_TEXTURED, TINY_NUMBERS_LOCATION, posX + 1, posY, (float) textureX, (float) textureY, 3, 5, tw, th, outlineColor);
+        graphics.blit(RenderPipelines.GUI_TEXTURED, TINY_NUMBERS_LOCATION, posX, posY - 1, (float) textureX, (float) textureY, 3, 5, tw, th, outlineColor);
+        graphics.blit(RenderPipelines.GUI_TEXTURED, TINY_NUMBERS_LOCATION, posX, posY + 1, (float) textureX, (float) textureY, 3, 5, tw, th, outlineColor);
+        graphics.blit(RenderPipelines.GUI_TEXTURED, TINY_NUMBERS_LOCATION, posX, posY, (float) textureX, (float) textureY, 3, 5, tw, th, textColor);
     }
 }

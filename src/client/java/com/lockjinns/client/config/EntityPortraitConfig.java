@@ -56,26 +56,11 @@ public class EntityPortraitConfig {
             return new PortraitOverride(scale, shiftX, shiftY, bottomDrop, lookX, lookY);
         }
 
-        public boolean isGeneralDefault() {
-            return Math.abs(scale - 1.0f) < 0.001f
-                    && Math.abs(shiftX) < 0.001f
-                    && Math.abs(shiftY) < 0.001f
-                    && Math.abs(bottomDrop) < 0.001f
-                    && Math.abs(lookX) < 0.001f
-                    && Math.abs(lookY) < 0.001f;
-        }
-
-        public String signature() {
-            return String.format(Locale.ROOT, "%.3f|%.2f|%.2f|%.2f|%.1f|%.1f",
-                    scale, shiftX, shiftY, bottomDrop, lookX, lookY);
-        }
     }
 
     public static class CustomCategory {
         public String name;
-        public List<String> keys = new ArrayList<>();
-
-        public CustomCategory() {}
+        public List<String> keys;
 
         public CustomCategory(String name, List<String> keys) {
             this.name = name;
@@ -142,8 +127,8 @@ public class EntityPortraitConfig {
      * Group save: applies the override to all provided keys WITHOUT removing them from their category.
      */
     public static void setGroupOverride(List<String> keys, PortraitOverride value) {
-        for (int i = 0; i < keys.size(); i++) {
-            overrides.put(keys.get(i), value.copy());
+        for (String key : keys) {
+            overrides.put(key, value.copy());
         }
         save();
     }
@@ -167,8 +152,7 @@ public class EntityPortraitConfig {
     }
 
     public static CustomCategory findCategoryForKey(String key) {
-        for (int i = 0; i < categories.size(); i++) {
-            CustomCategory cat = categories.get(i);
+        for (CustomCategory cat : categories) {
             if (cat.keys.contains(key)) {
                 return cat;
             }
@@ -177,11 +161,12 @@ public class EntityPortraitConfig {
     }
 
     public static void saveCategory(String name, List memberKeys) {
+        if (memberKeys == null) return;
         String cleanName = (name == null || name.trim().isEmpty()) ? "Custom Group" : name.trim();
         CustomCategory existing = null;
-        for (int i = 0; i < categories.size(); i++) {
-            if (Objects.equals(categories.get(i).name, cleanName)) {
-                existing = categories.get(i);
+        for (CustomCategory category : categories) {
+            if (Objects.equals(category.name, cleanName)) {
+                existing = category;
                 break;
             }
         }
@@ -189,9 +174,9 @@ public class EntityPortraitConfig {
         // Determine the category's current baseline values from its first existing member (or first selected member)
         PortraitOverride categoryTemplate = null;
         if (existing != null && existing.keys != null && !existing.keys.isEmpty()) {
-            categoryTemplate = getOrCreate((String) existing.keys.get(0)).copy();
-        } else if (memberKeys != null && !memberKeys.isEmpty()) {
-            categoryTemplate = getOrCreate((String) memberKeys.get(0)).copy();
+            categoryTemplate = getOrCreate(existing.keys.getFirst()).copy();
+        } else if (!memberKeys.isEmpty()) {
+            categoryTemplate = getOrCreate((String) memberKeys.getFirst()).copy();
         }
 
         List uniqueKeys = new ArrayList(new LinkedHashSet(memberKeys));
@@ -217,8 +202,7 @@ public class EntityPortraitConfig {
 
     private static boolean removeKeyFromAllCategoriesInternal(String key) {
         boolean modified = false;
-        for (int i = 0; i < categories.size(); i++) {
-            CustomCategory cat = categories.get(i);
+        for (CustomCategory cat : categories) {
             if (cat.keys.remove(key)) {
                 modified = true;
             }
@@ -350,15 +334,21 @@ public class EntityPortraitConfig {
         String raw = isBaby ? key.substring(0, key.length() - 5) : key;
         int colon = raw.indexOf(':');
         String path = (colon >= 0) ? raw.substring(colon + 1) : raw;
-        String[] parts = path.split("_");
+        String formatted = toTitleCase(path, "_");
+        return isBaby ? ("Baby " + formatted) : formatted;
+    }
+
+    public static String toTitleCase(String raw, String splitRegex) {
+        String[] parts = raw.split(splitRegex);
         StringBuilder sb = new StringBuilder();
         for (String p : parts) {
             if (p.isEmpty()) continue;
             if (!sb.isEmpty()) sb.append(' ');
             sb.append(p.substring(0, 1).toUpperCase(Locale.ROOT)).append(p.substring(1));
         }
-        return isBaby ? ("Baby " + sb) : sb.toString();
+        return sb.toString();
     }
+
     public static void save() {
         try {
             Files.createDirectories(CONFIG_PATH.getParent());

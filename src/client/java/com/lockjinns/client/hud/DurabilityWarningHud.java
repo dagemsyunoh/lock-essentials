@@ -36,16 +36,12 @@ public class DurabilityWarningHud {
 
     public static void tick(Minecraft mc) {
         LocalPlayer player = mc.player;
-        HudConfig cfg = HudConfig.INSTANCE;
         if (player == null) {
             reset();
             return;
         }
-        if (trackedPlayer != player) {
-            reset();
-            trackedPlayer = player;
-        }
-
+        syncTrackedPlayer(player);
+        HudConfig cfg = HudConfig.INSTANCE;
         if (warningTicks > 0) {
             warningTicks--;
         }
@@ -104,6 +100,13 @@ public class DurabilityWarningHud {
                 warningTicks = 70;
                 player.playSound(SoundEvents.NOTE_BLOCK_BASS.value(), 0.75f, 0.7f);
             }
+        }
+    }
+
+    private static void syncTrackedPlayer(LocalPlayer player) {
+        if (trackedPlayer != player) {
+            reset();
+            trackedPlayer = player;
         }
     }
 

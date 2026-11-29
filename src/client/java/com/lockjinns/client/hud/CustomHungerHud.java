@@ -2,7 +2,6 @@ package com.lockjinns.client.hud;
 
 import com.lockjinns.client.access.ExhaustionAccess;
 import com.lockjinns.client.config.HudConfig;
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.player.LocalPlayer;
@@ -64,7 +63,7 @@ public class CustomHungerHud {
         tickCount++;
     }
 
-    public static void render(GuiGraphicsExtractor graphics, DeltaTracker tickCounter) {
+    public static void render(GuiGraphicsExtractor graphics) {
         HudConfig cfg = HudConfig.INSTANCE;
         if (!cfg.hungerEnabled) return;
 
@@ -121,31 +120,20 @@ public class CustomHungerHud {
                 y += RANDOM.nextInt(3) - 1;
             }
 
-            graphics.blitSprite(RenderPipelines.GUI_TEXTURED, emptySprite, x, y, 9, 9);
-
-            // 2. Current hunger.
-            if (pointStart + 1 < foodLevel) {
-                graphics.blitSprite(RenderPipelines.GUI_TEXTURED, fullSprite, x, y, 9, 9);
-            } else if (pointStart < foodLevel) {
-                graphics.blitSprite(RenderPipelines.GUI_TEXTURED, halfSprite, x, y, 9, 9);
-            }
+            drawIconSlot(graphics, emptySprite, fullSprite, halfSprite, x, y, pointStart, foodLevel, 0xFFFFFFFF);
 
             // 3. Potential hunger restored by the held consumable.
             // Draw after current hunger so the translucent preview remains visible.
             if (heldFood != null && previewFoodLevel > foodLevel
                     && pointStart < previewFoodLevel) {
-                int firstAddedPoint = Math.max(foodLevel, pointStart);
-                int addedPointsInIcon = Math.min(2, previewFoodLevel - firstAddedPoint);
-                if (addedPointsInIcon > 0) {
-                    Identifier previewSprite =
-                            (pointStart + 1 < previewFoodLevel) ? fullSprite : halfSprite;
-                    graphics.blitSprite(
-                            RenderPipelines.GUI_TEXTURED,
-                            previewSprite,
-                            x, y, 9, 9,
-                            whitePulse
-                    );
-                }
+                Identifier previewSprite =
+                        (pointStart + 1 < previewFoodLevel) ? fullSprite : halfSprite;
+                graphics.blitSprite(
+                        RenderPipelines.GUI_TEXTURED,
+                        previewSprite,
+                        x, y, 9, 9,
+                        whitePulse
+                );
             }
         }
 
@@ -315,10 +303,8 @@ public class CustomHungerHud {
             }
         }
 
-        return Math.min(
-                healthGain,
-                Math.max(0.0F, player.getMaxHealth() - player.getHealth())
-        );
+        return Math.clamp(player.getMaxHealth() - player.getHealth(), 0.0F,
+                healthGain);
     }
 
     private static float estimateNaturalRegeneration(
@@ -417,6 +403,25 @@ public class CustomHungerHud {
                     x, baseY, 9, 9,
                     pulseTint
             );
+        }
+    }
+
+    public static void drawIconSlot(
+            GuiGraphicsExtractor graphics,
+            Identifier emptySprite,
+            Identifier fullSprite,
+            Identifier halfSprite,
+            int x,
+            int y,
+            int pointStart,
+            int value,
+            int tint
+    ) {
+        graphics.blitSprite(RenderPipelines.GUI_TEXTURED, emptySprite, x, y, 9, 9, tint);
+        if (pointStart + 1 < value) {
+            graphics.blitSprite(RenderPipelines.GUI_TEXTURED, fullSprite, x, y, 9, 9, tint);
+        } else if (pointStart < value) {
+            graphics.blitSprite(RenderPipelines.GUI_TEXTURED, halfSprite, x, y, 9, 9, tint);
         }
     }
 

@@ -1,7 +1,6 @@
 package com.lockjinns.client.hud;
 
 import com.lockjinns.client.config.HudConfig;
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.player.LocalPlayer;
@@ -43,7 +42,7 @@ public class CustomHealthHud {
         tickCount++;
     }
 
-    public static void render(GuiGraphicsExtractor graphics, DeltaTracker tickCounter) {
+    public static void render(GuiGraphicsExtractor graphics) {
         HudConfig cfg = HudConfig.INSTANCE;
         if (!cfg.healthEnabled) return;
 
@@ -57,10 +56,10 @@ public class CustomHealthHud {
 
         if (currentHealth < lastHealth && player.isTemporarilyInvulnerable()) {
             lastHealthTime = millis;
-            healthBlinkTime = (long) (tickCount + 20);
+            healthBlinkTime = tickCount + 20;
         } else if (currentHealth > lastHealth && player.isTemporarilyInvulnerable()) {
             lastHealthTime = millis;
-            healthBlinkTime = (long) (tickCount + 10);
+            healthBlinkTime = tickCount + 10;
         }
 
         if (millis - lastHealthTime > 1000L) {
@@ -121,7 +120,8 @@ public class CustomHealthHud {
             int currentAbsorptionHealth,
             boolean blink
     ) {
-        boolean hardcore = player.level().getLevelData().isHardcore();
+        var level = Minecraft.getInstance().level;
+        boolean hardcore = level != null && level.getLevelData().isHardcore();
         int totalContainers = Math.min(10, Mth.ceil((double) maxHealth / 2.0));
         HeartKind baseType = HeartKind.forPlayer(player);
 
@@ -227,7 +227,12 @@ public class CustomHealthHud {
         graphics.blitSprite(RenderPipelines.GUI_TEXTURED, sprite, posX, posY, 9, 9);
     }
 
-    private static Identifier getOrCreateRecoloredHeart(Identifier spriteId, int targetRgb, int shineRgb) {
+    public static Identifier getOrCreateRecoloredHeart(boolean half, int targetRgb) {
+        Identifier spriteId = half ? LAYER_HALF : LAYER_FULL;
+        return getOrCreateRecoloredHeart(spriteId, targetRgb, 0x00FFFFFF);
+    }
+
+    public static Identifier getOrCreateRecoloredHeart(Identifier spriteId, int targetRgb, int shineRgb) {
         String key = "hud_effect_" + spriteId.getNamespace() + "_" + spriteId.getPath().replace('/', '_')
                 + "_" + Integer.toHexString(targetRgb & 0xFFFFFF)
                 + "_" + Integer.toHexString(shineRgb & 0xFFFFFF);

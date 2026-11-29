@@ -24,7 +24,7 @@ import net.minecraft.util.ARGB;
 import net.minecraft.util.Mth;
 import net.minecraft.world.TickRateManager;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.level.Level;
+import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.world.waypoints.PartialTickSupplier;
 import net.minecraft.world.waypoints.TrackedWaypoint;
 import net.minecraft.world.waypoints.Waypoint;
@@ -59,7 +59,7 @@ public class LockSHUDClient implements ClientModInitializer {
 
 		HudElementRegistry.replaceElement(VanillaHudElements.HEALTH_BAR, original -> (graphics, tickCounter) -> {
 			if (HudConfig.INSTANCE.healthEnabled) {
-				CustomHealthHud.render(graphics, tickCounter);
+				CustomHealthHud.render(graphics);
 			} else {
 				original.extractRenderState(graphics, tickCounter);
 			}
@@ -67,7 +67,7 @@ public class LockSHUDClient implements ClientModInitializer {
 
 		HudElementRegistry.replaceElement(VanillaHudElements.ARMOR_BAR, original -> (graphics, tickCounter) -> {
 			if (HudConfig.INSTANCE.armorEnabled) {
-				CustomArmorHud.render(graphics, tickCounter);
+				CustomArmorHud.render(graphics);
 			} else {
 				original.extractRenderState(graphics, tickCounter);
 			}
@@ -75,7 +75,7 @@ public class LockSHUDClient implements ClientModInitializer {
 
 		HudElementRegistry.replaceElement(VanillaHudElements.FOOD_BAR, original -> (graphics, tickCounter) -> {
 			if (HudConfig.INSTANCE.hungerEnabled) {
-				CustomHungerHud.render(graphics, tickCounter);
+				CustomHungerHud.render(graphics);
 			} else {
 				original.extractRenderState(graphics, tickCounter);
 			}
@@ -97,7 +97,7 @@ public class LockSHUDClient implements ClientModInitializer {
 
 				HudElementRegistry.replaceElement(VanillaHudElements.MOB_EFFECTS, original -> (graphics, tickCounter) -> {
 			if (HudConfig.INSTANCE.effectsEnabled) {
-				StatusEffectBarsHud.render(graphics, tickCounter);
+				StatusEffectBarsHud.render(graphics);
 			} else {
 				original.extractRenderState(graphics, tickCounter);
 			}
@@ -110,7 +110,7 @@ public class LockSHUDClient implements ClientModInitializer {
 		});
 
 		HudElementRegistry.replaceElement(VanillaHudElements.BOSS_BAR, original -> (graphics, tickCounter) -> {
-			TargetInfoHud.activeBossBarBottomY = resolveBossBarBottomY(original, graphics.guiHeight());
+			TargetInfoHud.activeBossBarBottomY = resolveBossBarBottomY(graphics.guiHeight());
 			original.extractRenderState(graphics, tickCounter);
 		});
 
@@ -120,38 +120,25 @@ public class LockSHUDClient implements ClientModInitializer {
 
 		// Stage 1: Base contextual bar (Jump Bar / Locator background / Vanilla fallback)
 		HudElementRegistry.replaceElement(VanillaHudElements.INFO_BAR, original -> (graphics, tickCounter) -> {
-			HudConfig cfg = HudConfig.INSTANCE;
-			Minecraft mc = Minecraft.getInstance();
-			if (mc.player == null || mc.gameMode == null) {
-				original.extractRenderState(graphics, tickCounter);
-				return;
-			}
-
-			boolean showExp = cfg.alwaysShowExpAndLevel;
-			boolean showLoc = cfg.alwaysShowLocator;
-			boolean hasWaypoints = mc.player.connection.getWaypointManager().hasWaypoints();
-			boolean onJumpMount = mc.player.jumpableVehicle() != null;
-			boolean chargingJump = onJumpMount && mc.player.getJumpRidingScale() > 0.0f;
-
-			// Case A: Both OFF -> pure vanilla mechanics
-			if (!showExp && !showLoc) {
+			ContextualBarState state = ContextualBarState.capture();
+			if (state == null || (!state.showExp && !state.showLoc)) {
 				original.extractRenderState(graphics, tickCounter);
 				return;
 			}
 
 			// Case B: Show EXP ON, Show Locator OFF -> Jump bar only while charging jump
-			if (showExp && !showLoc) {
-				if (chargingJump) {
+			if (state.showExp && !state.showLoc) {
+				if (state.chargingJump) {
 					original.extractRenderState(graphics, tickCounter);
 				}
 				return;
 			}
 
 			// Case C: Show EXP OFF, Show Locator ON -> Vanilla bar switching (Jump -> XP on gain -> Locator -> XP)
-			if (!showExp) {
-				int expElapsed = mc.player.tickCount - mc.player.experienceDisplayStartTick;
-				boolean vanillaShowingExp = mc.player.experienceDisplayStartTick > 0 && expElapsed >= 0 && expElapsed < 100;
-				if (hasWaypoints && !chargingJump && !vanillaShowingExp && cfg.locatorPlayerHeads) {
+			if (!state.showExp) {
+				int expElapsed = state.player.tickCount - state.player.experienceDisplayStartTick;
+				boolean vanillaShowingExp = state.player.experienceDisplayStartTick > 0 && expElapsed >= 0 && expElapsed < 100;
+				if (state.hasWaypoints && !state.chargingJump && !vanillaShowingExp && state.cfg.locatorPlayerHeads) {
 					graphics.blitSprite(
 							RenderPipelines.GUI_TEXTURED,
 							Identifier.withDefaultNamespace("hud/locator_bar_background"),
@@ -167,7 +154,7 @@ public class LockSHUDClient implements ClientModInitializer {
 			}
 
 			// Case D: Both ON -> Jump bar renders behind when charging jump
-			if (chargingJump) {
+			if (state.chargingJump) {
 				original.extractRenderState(graphics, tickCounter);
 			}
 		});
@@ -177,26 +164,17 @@ public class LockSHUDClient implements ClientModInitializer {
 				VanillaHudElements.INFO_BAR,
 				Identifier.fromNamespaceAndPath("lock-hud", "exp_and_locator_overlay"),
 				(graphics, tickCounter) -> {
-					HudConfig cfg = HudConfig.INSTANCE;
-					Minecraft mc = Minecraft.getInstance();
-					if (mc.player == null || mc.gameMode == null) return;
+					ContextualBarState state = ContextualBarState.capture();
+					if (state == null || (!state.showExp && !state.showLoc)) return;
 
-					boolean showExp = cfg.alwaysShowExpAndLevel;
-					boolean showLoc = cfg.alwaysShowLocator;
-					if (!showExp && !showLoc) return;
-
-					boolean hasWaypoints = mc.player.connection.getWaypointManager().hasWaypoints();
-					boolean onJumpMount = mc.player.jumpableVehicle() != null;
-					boolean chargingJump = onJumpMount && mc.player.getJumpRidingScale() > 0.0f;
-
-					boolean shouldRenderExpBar = showExp && !(chargingJump && !showLoc);
+					boolean shouldRenderExpBar = state.showExp && !(state.chargingJump && !state.showLoc);
 					if (shouldRenderExpBar) {
-						renderExperienceBarLayer(mc, graphics, tickCounter, overlayExperienceBar, !chargingJump);
+						renderExperienceBarLayer(state.mc, graphics, tickCounter, overlayExperienceBar, !state.chargingJump);
 					}
 
-					boolean shouldRenderLocatorIcons = hasWaypoints && (showLoc || !chargingJump);
+					boolean shouldRenderLocatorIcons = state.hasWaypoints && (state.showLoc || !state.chargingJump);
 					if (shouldRenderLocatorIcons) {
-						renderLocatorIconsLayer(mc, graphics, tickCounter, cfg, vanillaLocatorBar);
+						renderLocatorIconsLayer(state.mc, graphics, tickCounter, state.cfg, vanillaLocatorBar);
 					}
 				}
 		);
@@ -229,21 +207,21 @@ public class LockSHUDClient implements ClientModInitializer {
 		HudElementRegistry.attachElementAfter(
 				VanillaHudElements.HOTBAR,
 				Identifier.fromNamespaceAndPath("lock-hud", "modular_overlays"),
-				(graphics, tickCounter) -> {
+				(graphics, _) -> {
 					HudConfig cfg = HudConfig.INSTANCE;
 					float targetScale = 0.75f * (Mth.clamp(cfg.targetInfoScale, 50, 200) / 100.0f);
 					float worldInfoScale = 0.80f * (Mth.clamp(cfg.infoPanelScale, 50, 200) / 100.0f);
 					float durabilityScale = Mth.clamp(cfg.durabilityScale, 50, 200) / 100.0f;
 					float pickupScale = Mth.clamp(cfg.pickupScale, 50, 200) / 100.0f;
 
-					renderScaledHud(graphics, cfg.targetInfoAnchor, targetScale, () -> TargetInfoHud.render(graphics, tickCounter));
-					renderScaledHud(graphics, cfg.infoPanelAnchor, worldInfoScale, () -> WorldInfoHud.render(graphics, tickCounter));
-					PaperdollHud.render(graphics, tickCounter);
-					renderScaledHud(graphics, cfg.durabilityAnchor, durabilityScale, () -> EquipmentDurabilityHud.render(graphics, tickCounter));
+					renderScaledHud(graphics, cfg.targetInfoAnchor, targetScale, () -> TargetInfoHud.render(graphics));
+					renderScaledHud(graphics, cfg.infoPanelAnchor, worldInfoScale, () -> WorldInfoHud.render(graphics));
+					PaperdollHud.render(graphics);
+					renderScaledHud(graphics, cfg.durabilityAnchor, durabilityScale, () -> EquipmentDurabilityHud.render(graphics));
 					EquipmentDurabilityHud.renderOffhandOverlay(graphics);
 					HeldItemTooltipHud.render(graphics);
 					DurabilityWarningHud.render(graphics);
-					renderScaledHud(graphics, cfg.pickupAnchor, pickupScale, () -> PickupNotifierHud.render(graphics, tickCounter));
+					renderScaledHud(graphics, cfg.pickupAnchor, pickupScale, () -> PickupNotifierHud.render(graphics));
 				}
 		);
 	}
@@ -277,6 +255,27 @@ public class LockSHUDClient implements ClientModInitializer {
 			vanillaLocatorBar.extractRenderState(graphics, tickCounter);
 		}
 	}
+
+	private record ContextualBarState(
+			Minecraft mc,
+			net.minecraft.client.player.LocalPlayer player,
+			HudConfig cfg,
+			boolean showExp,
+			boolean showLoc,
+			boolean hasWaypoints,
+			boolean chargingJump
+	) {
+		static ContextualBarState capture() {
+			HudConfig cfg = HudConfig.INSTANCE;
+			Minecraft mc = Minecraft.getInstance();
+			if (mc.player == null || mc.gameMode == null) {
+				return null;
+			}
+			boolean hasWaypoints = mc.player.connection.getWaypointManager().hasWaypoints();
+			boolean chargingJump = mc.player.jumpableVehicle() != null && mc.player.getJumpRidingScale() > 0.0f;
+			return new ContextualBarState(mc, mc.player, cfg, cfg.alwaysShowExpAndLevel, cfg.alwaysShowLocator, hasWaypoints, chargingJump);
+		}
+	}
 	private static void renderScaledHud(
 			GuiGraphicsExtractor graphics,
 			HudAnchor anchor,
@@ -305,11 +304,11 @@ public class LockSHUDClient implements ClientModInitializer {
 			DeltaTracker deltaTracker
 	) {
 		Entity cameraEntity = mc.getCameraEntity();
-		if (cameraEntity == null || mc.player == null) {
+		ClientLevel level = mc.level;
+		if (cameraEntity == null || mc.player == null || level == null) {
 			return;
 		}
 		int top = graphics.guiHeight() - 29;
-		Level level = cameraEntity.level();
 		TickRateManager tickRateManager = level.tickRateManager();
 		PartialTickSupplier partialTickSupplier =
 				(entity) -> deltaTracker.getGameTimeDeltaPartialTick(!tickRateManager.isEntityFrozen(entity));
@@ -372,10 +371,9 @@ public class LockSHUDClient implements ClientModInitializer {
 	private static java.lang.reflect.Field bossEventsMapField = null;
 	private static boolean bossBarFieldsChecked = false;
 
-	private static int resolveBossBarBottomY(Object bossBarElement, int screenHeight) {
+	private static int resolveBossBarBottomY(int screenHeight) {
 		try {
 			Object hud = Minecraft.getInstance().gui.hud;
-			if (hud == null) return 0;
 			if (!bossBarFieldsChecked) {
 				bossBarFieldsChecked = true;
 				for (java.lang.reflect.Field f : hud.getClass().getDeclaredFields()) {

@@ -25,10 +25,8 @@ import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-import java.util.Map;
-
 @Mixin(Hud.class)
-@SuppressWarnings({"rawtypes"})
+@SuppressWarnings({"rawtypes", "unused"})
 public abstract class HudMixin {
 
     @Unique
@@ -37,14 +35,10 @@ public abstract class HudMixin {
 
     @Shadow
     @Final
-    private Minecraft minecraft;
+    protected Minecraft minecraft;
 
     @Shadow
-    private Pair contextualInfoBar;
-
-    @Shadow
-    @Final
-    private Map contextualInfoBars;
+    protected Pair contextualInfoBar;
 
     @Unique
     private long lockhud$burnStartMs = 0L;
@@ -68,7 +62,7 @@ public abstract class HudMixin {
     private float lockhud$displayedFreezePct = 0.0f;
 
     @Inject(method = "extractHotbarAndDecorations", at = @At("HEAD"))
-    private void lockhud$updateBarLiftState(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker, CallbackInfo ci) {
+    protected void lockhud$updateBarLiftState(CallbackInfo ci) {
         HudConfig cfg = HudConfig.INSTANCE;
         boolean canExp = this.minecraft.player != null
                 && this.minecraft.gameMode != null
@@ -90,7 +84,7 @@ public abstract class HudMixin {
             argsOnly = true,
             index = 4
     )
-    private int lockhud$liftAirBubblesAboveHungerAndMount(int yLineAir) {
+    protected int lockhud$liftAirBubblesAboveHungerAndMount(int yLineAir) {
         HudConfig cfg = HudConfig.INSTANCE;
         if (this.minecraft.player == null) return yLineAir;
 
@@ -105,7 +99,7 @@ public abstract class HudMixin {
             }
             if (cfg.mountHealthEnabled) {
                 if (cfg.mountHealthSingleRowStack) {
-                    int vanillaRows = Math.min(3, Math.max(1, Mth.ceil(mount.getMaxHealth() / 20.0f)));
+                    int vanillaRows = Math.clamp(Mth.ceil(mount.getMaxHealth() / 20.0f), 1, 3);
                     lift += (1 - vanillaRows) * 10;
                 }
                 if (cfg.mountHealthNumericText) {
@@ -127,7 +121,7 @@ public abstract class HudMixin {
                     target = "Lnet/minecraft/client/gui/contextualbar/ContextualBar;extractExperienceLevel(Lnet/minecraft/client/gui/GuiGraphicsExtractor;Lnet/minecraft/client/gui/Font;I)V"
             )
     )
-    private void lockhud$renderTinyExperienceLevel(GuiGraphicsExtractor graphics, Font font, int level) {
+    protected void lockhud$renderTinyExperienceLevel(GuiGraphicsExtractor graphics, Font font, int level) {
         if (!HudConfig.INSTANCE.alwaysShowExpAndLevel) {
             ContextualBar.extractExperienceLevel(graphics, font, level);
             return;
@@ -138,13 +132,13 @@ public abstract class HudMixin {
     }
 
     @Inject(method = "extractHotbarAndDecorations", at = @At("TAIL"))
-    private void lockhud$alwaysRenderExpAndMountedHunger(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker, CallbackInfo ci) {
+    protected void lockhud$alwaysRenderExpAndMountedHunger(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker, CallbackInfo ci) {
         HudConfig cfg = HudConfig.INSTANCE;
         if (this.minecraft.player == null) return;
 
         // 1. Render CustomHungerHud while riding a living mount (since Fabric skips FOOD_BAR when mounted)
         if (cfg.hungerEnabled && this.minecraft.player.getVehicle() instanceof LivingEntity) {
-            CustomHungerHud.render(graphics, deltaTracker);
+            CustomHungerHud.render(graphics);
         }
 
         int barLeftX = (graphics.guiWidth() - 182) / 2;
@@ -180,7 +174,7 @@ public abstract class HudMixin {
             float targetFreezePct = Mth.clamp(this.minecraft.player.getPercentFrozen(), 0.0f, 1.0f);
             boolean onFire = this.minecraft.player.isOnFire() && !this.minecraft.player.fireImmune();
             boolean inSource = false;
-            float targetFirePct = 0.0f;
+            float targetFirePct;
 
             if (onFire) {
                 inSource = this.minecraft.player.isInLava()
@@ -235,7 +229,7 @@ public abstract class HudMixin {
         if (!cfg.alwaysShowExpAndLevel) return;
         if (this.minecraft.gameMode == null || !this.minecraft.gameMode.hasExperience()) return;
 
-        if (!isVanillaExpBarActive && "LOCATOR".equals(activeName) && this.contextualInfoBar.getSecond() instanceof ContextualBar locatorBar) {
+        if (!isVanillaExpBarActive && "LOCATOR".equals(activeName) && this.contextualInfoBar != null && this.contextualInfoBar.getSecond() instanceof ContextualBar locatorBar) {
             locatorBar.extractRenderState(graphics, deltaTracker);
         }
 
@@ -297,51 +291,31 @@ public abstract class HudMixin {
     }
 
     @Unique
+    private static void renderHazardBarOutline(GuiGraphicsExtractor graphics, int barLeftX, int barTopY, float fillPct, int alpha, int shadowRgb, int topRgb, int bottomRgb) {
+        if (alpha <= 0) return;
+        int darkShadowAlpha = Mth.clamp(Math.round(alpha * 0.85f), 0, 255);
+        int darkShadow = (darkShadowAlpha << 24) | shadowRgb;
+        drawChamferedBarBorder(graphics, barLeftX - 1, barTopY - 1, fillPct, darkShadow, darkShadow);
+        drawChamferedBarBorder(graphics, barLeftX + 1, barTopY + 1, fillPct, darkShadow, darkShadow);
+        drawChamferedBarBorder(graphics, barLeftX, barTopY, fillPct, (alpha << 24) | topRgb, (alpha << 24) | bottomRgb);
+    }
+
+    @Unique
     private static void renderFreezeBarOutline(GuiGraphicsExtractor graphics, int barLeftX, int barTopY, float frozenPct) {
         int alpha = Mth.clamp(Math.round(Math.min(1.0f, frozenPct * 25.0f) * 255.0f), 0, 255);
-        if (alpha <= 0) return;
-
         boolean fullyFrozen = frozenPct >= 0.995f;
-
-        // 1px dark-navy shadow ring around the filled portion so bright frost stands out sharply against white snow
-        int darkShadowAlpha = Mth.clamp(Math.round(alpha * 0.85f), 0, 255);
-        int darkShadow = (darkShadowAlpha << 24) | 0x00071B2E;
-        drawChamferedBarBorder(graphics, barLeftX - 1, barTopY - 1, frozenPct, darkShadow, darkShadow);
-        drawChamferedBarBorder(graphics, barLeftX + 1, barTopY + 1, frozenPct, darkShadow, darkShadow);
-
-        // High-contrast glacier cyan-blue top & deep cobalt-blue bottom edge
         int topRgb = fullyFrozen ? 0x00BFF4FF : 0x0038C8FF;
         int bottomRgb = fullyFrozen ? 0x0047B8FF : 0x000D74D6;
-
-        int topColor = (alpha << 24) | topRgb;
-        int bottomColor = (alpha << 24) | bottomRgb;
-
-        drawChamferedBarBorder(graphics, barLeftX, barTopY, frozenPct, topColor, bottomColor);
+        renderHazardBarOutline(graphics, barLeftX, barTopY, frozenPct, alpha, 0x00071B2E, topRgb, bottomRgb);
     }
 
     @Unique
     private static void renderFireBarOutline(GuiGraphicsExtractor graphics, int barLeftX, int barTopY, float firePct, float fadeAlpha, boolean activelyInFire) {
         int alpha = Mth.clamp(Math.round(fadeAlpha * 255.0f), 0, 255);
-        if (alpha <= 0) return;
-
-        // 1px dark-ember shadow ring around the filled portion for high contrast against bright terrain
-        int darkShadowAlpha = Mth.clamp(Math.round(alpha * 0.85f), 0, 255);
-        int darkShadow = (darkShadowAlpha << 24) | 0x002B0902;
-        drawChamferedBarBorder(graphics, barLeftX - 1, barTopY - 1, firePct, darkShadow, darkShadow);
-        drawChamferedBarBorder(graphics, barLeftX + 1, barTopY + 1, firePct, darkShadow, darkShadow);
-
         float flicker = 0.5f + 0.5f * Mth.sin((System.currentTimeMillis() / 90.0f));
-        int topRgb = activelyInFire
-                ? (flicker > 0.5f ? 0x00FFE066 : 0x00FF9E22)
-                : 0x00FFA62B;
-        int bottomRgb = activelyInFire
-                ? (flicker > 0.5f ? 0x00FF6A1A : 0x00E63900)
-                : 0x00E64A19;
-
-        int topColor = (alpha << 24) | topRgb;
-        int bottomColor = (alpha << 24) | bottomRgb;
-
-        drawChamferedBarBorder(graphics, barLeftX, barTopY, firePct, topColor, bottomColor);
+        int topRgb = activelyInFire ? (flicker > 0.5f ? 0x00FFE066 : 0x00FF9E22) : 0x00FFA62B;
+        int bottomRgb = activelyInFire ? (flicker > 0.5f ? 0x00FF6A1A : 0x00E63900) : 0x00E64A19;
+        renderHazardBarOutline(graphics, barLeftX, barTopY, firePct, alpha, 0x002B0902, topRgb, bottomRgb);
     }
 
     @Unique

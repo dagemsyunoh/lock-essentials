@@ -21,6 +21,7 @@ import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.phys.EntityHitResult;
+import org.jspecify.annotations.NonNull;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -45,19 +46,7 @@ public class EntityPortraitConfigScreen extends Screen {
         MOB
     }
 
-    private static class MobEntryInfo {
-        final EntityType<?> type;
-        final Identifier id;
-        final String displayName;
-        final boolean hasBabyVariant;
-
-        MobEntryInfo(EntityType<?> type, Identifier id, String displayName, boolean hasBabyVariant) {
-            this.type = type;
-            this.id = id;
-            this.displayName = displayName;
-            this.hasBabyVariant = hasBabyVariant;
-        }
-    }
+    private record MobEntryInfo(EntityType<?> type, Identifier id, String displayName, boolean hasBabyVariant) {}
 
     private final Screen parent;
     private final List allMobs = new ArrayList();
@@ -67,17 +56,12 @@ public class EntityPortraitConfigScreen extends Screen {
     private DropdownType openDropdown = DropdownType.NONE;
     private int dropdownScrollOffset = 0;
 
-    // Browser state
-    private EditBox browserSearchBox;
     private BrowserListWidget browserListWidget;
     private String browserSearchQuery = "";
     private String pendingDeleteCategoryName = null;
     private Button browserDeleteConfirmBtn = null;
     private Button browserDeleteCancelBtn = null;
 
-    // Category builder state
-    private EditBox categoryNameBox;
-    private EditBox builderSearchBox;
     private BrowserListWidget builderListWidget;
     private String editingCategoryOriginalName = null;
     private String builderCategoryName = "";
@@ -129,7 +113,7 @@ public class EntityPortraitConfigScreen extends Screen {
                     if (test instanceof LivingEntity le) {
                         Identifier id = BuiltInRegistries.ENTITY_TYPE.getKey(type);
                         boolean hasBaby = supportsBabyVariant(le);
-                        allMobs.add(new MobEntryInfo(type, id, formatMobName(id.getPath()), hasBaby));
+                        allMobs.add(new MobEntryInfo(type, id, EntityPortraitConfig.formatKeyDisplayName(id.toString()), hasBaby));
                     }
                 } catch (Throwable ignored) {
                 }
@@ -160,36 +144,40 @@ public class EntityPortraitConfigScreen extends Screen {
                 || "frog".equals(path)) {
             return false;
         }
-        if (le instanceof net.minecraft.world.entity.monster.cubemob.AbstractCubeMob) {
-            return true;
-        }
-        if (le instanceof AgeableMob ageable) {
-            boolean wasBaby = ageable.isBaby();
-            ageable.setBaby(true);
-            boolean canBeBaby = ageable.isBaby();
-            ageable.setBaby(wasBaby);
-            return canBeBaby;
-        }
-        if (le instanceof net.minecraft.world.entity.monster.zombie.Zombie zombie) {
-            boolean wasBaby = zombie.isBaby();
-            zombie.setBaby(true);
-            boolean canBeBaby = zombie.isBaby();
-            zombie.setBaby(wasBaby);
-            return canBeBaby;
-        }
-        if (le instanceof net.minecraft.world.entity.monster.piglin.AbstractPiglin piglin) {
-            boolean wasBaby = piglin.isBaby();
-            piglin.setBaby(true);
-            boolean canBeBaby = piglin.isBaby();
-            piglin.setBaby(wasBaby);
-            return canBeBaby;
-        }
-        if (le instanceof net.minecraft.world.entity.monster.Zoglin zoglin) {
-            boolean wasBaby = zoglin.isBaby();
-            zoglin.setBaby(true);
-            boolean canBeBaby = zoglin.isBaby();
-            zoglin.setBaby(wasBaby);
-            return canBeBaby;
+        switch (le) {
+            case net.minecraft.world.entity.monster.cubemob.AbstractCubeMob _ -> {
+                return true;
+            }
+            case AgeableMob ageable -> {
+                boolean wasBaby = ageable.isBaby();
+                ageable.setBaby(true);
+                boolean canBeBaby = ageable.isBaby();
+                ageable.setBaby(wasBaby);
+                return canBeBaby;
+            }
+            case net.minecraft.world.entity.monster.zombie.Zombie zombie -> {
+                boolean wasBaby = zombie.isBaby();
+                zombie.setBaby(true);
+                boolean canBeBaby = zombie.isBaby();
+                zombie.setBaby(wasBaby);
+                return canBeBaby;
+            }
+            case net.minecraft.world.entity.monster.piglin.AbstractPiglin piglin -> {
+                boolean wasBaby = piglin.isBaby();
+                piglin.setBaby(true);
+                boolean canBeBaby = piglin.isBaby();
+                piglin.setBaby(wasBaby);
+                return canBeBaby;
+            }
+            case net.minecraft.world.entity.monster.Zoglin zoglin -> {
+                boolean wasBaby = zoglin.isBaby();
+                zoglin.setBaby(true);
+                boolean canBeBaby = zoglin.isBaby();
+                zoglin.setBaby(wasBaby);
+                return canBeBaby;
+            }
+            default -> {
+            }
         }
         return false;
     }
@@ -198,7 +186,7 @@ public class EntityPortraitConfigScreen extends Screen {
         Minecraft mc = Minecraft.getInstance();
         if (mc.hitResult instanceof EntityHitResult ehr) {
             Entity ent = ehr.getEntity();
-            if (ent instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragonPart part && part.parentMob != null) {
+            if (ent instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragonPart part) {
                 ent = part.parentMob;
             }
             if (ent instanceof LivingEntity living) {
@@ -225,48 +213,23 @@ public class EntityPortraitConfigScreen extends Screen {
         if (type == null) return null;
 
         try {
-            Entity created = type.create(level, EntitySpawnReason.LOAD);
-            if (created instanceof LivingEntity le) {
+            Object raw = type.create(level, EntitySpawnReason.LOAD);
+            if (raw instanceof LivingEntity le) {
                 le.setId(-3000 - previewCache.size());
-                if (le instanceof AgeableMob ageable) {
-                    ageable.setBaby(isBaby);
-                } else if (le instanceof net.minecraft.world.entity.monster.zombie.Zombie zombie) {
-                    zombie.setBaby(isBaby);
-                } else if (le instanceof net.minecraft.world.entity.monster.piglin.AbstractPiglin piglin) {
-                    piglin.setBaby(isBaby);
-                } else if (le instanceof net.minecraft.world.entity.monster.Zoglin zoglin) {
-                    zoglin.setBaby(isBaby);
-                } else if (le instanceof net.minecraft.world.entity.monster.cubemob.AbstractCubeMob cubeMob) {
-                    int targetSize = isBaby ? 1 : 4;
-                    cubeMob.setSize(targetSize, true);
-                    if (cubeMob.getSize() != targetSize) {
-                        Class<?> cls = cubeMob.getClass();
-                        while (cls != null && cls != net.minecraft.world.entity.Mob.class && cls != Object.class) {
-                            for (java.lang.reflect.Field f : cls.getDeclaredFields()) {
-                                try {
-                                    f.setAccessible(true);
-                                    if (net.minecraft.network.syncher.EntityDataAccessor.class.isAssignableFrom(f.getType())) {
-                                        Object rawAccessor = f.get(null);
-                                        if (rawAccessor instanceof net.minecraft.network.syncher.EntityDataAccessor<?> acc
-                                                && acc.serializer() == net.minecraft.network.syncher.EntityDataSerializers.INT) {
-                                            net.minecraft.network.syncher.EntityDataAccessor intAcc =
-                                                    (net.minecraft.network.syncher.EntityDataAccessor) acc;
-                                            cubeMob.getEntityData().set(intAcc, targetSize);
-                                            cubeMob.onSyncedDataUpdated(intAcc);
-                                        }
-                                    } else if (f.getType() == int.class && f.getName().toLowerCase(Locale.ROOT).contains("size")) {
-                                        f.setInt(cubeMob, targetSize);
-                                    }
-                                } catch (Throwable ignored) {
-                                }
-                            }
-                            if (cubeMob.getSize() == targetSize) {
-                                break;
-                            }
-                            cls = cls.getSuperclass();
-                        }
+                switch (le) {
+                    case AgeableMob ageable -> ageable.setBaby(isBaby);
+                    case net.minecraft.world.entity.monster.zombie.Zombie zombie -> zombie.setBaby(isBaby);
+                    case net.minecraft.world.entity.monster.piglin.AbstractPiglin piglin -> piglin.setBaby(isBaby);
+                    case net.minecraft.world.entity.monster.Zoglin zoglin -> zoglin.setBaby(isBaby);
+                    default -> {
                     }
                 }
+
+                if (le instanceof net.minecraft.world.entity.monster.cubemob.AbstractCubeMob cubeMob) {
+                    int targetSize = isBaby ? 1 : 4;
+                    cubeMob.setSize(targetSize, true);
+                }
+
                 le.refreshDimensions();
                 previewCache.put(key, le);
                 return le;
@@ -299,18 +262,19 @@ public class EntityPortraitConfigScreen extends Screen {
         int startX = centerX - totalTopW / 2;
         int newCatW = 96;
         int searchW = totalTopW - newCatW - 6;
-        this.browserSearchBox = new EditBox(this.font, startX, 24, searchW, 18, Component.literal("Search mobs or categories..."));
-        this.browserSearchBox.setHint(Component.literal("Search mobs or categories...").withStyle(ChatFormatting.DARK_GRAY));
-        this.browserSearchBox.setValue(this.browserSearchQuery);
-        this.browserSearchBox.setResponder(q -> {
+        // Browser state
+        EditBox browserSearchBox = new EditBox(this.font, startX, 24, searchW, 18, Component.literal("Search mobs or categories..."));
+        browserSearchBox.setHint(Component.literal("Search mobs or categories...").withStyle(ChatFormatting.DARK_GRAY));
+        browserSearchBox.setValue(this.browserSearchQuery);
+        browserSearchBox.setResponder(q -> {
             this.browserSearchQuery = q;
             rebuildBrowserList();
         });
-        this.addRenderableWidget(this.browserSearchBox);
-        this.addRenderableWidget(Button.builder(Component.literal("+ New Category"), b -> openCategoryBuilder(null))
+        this.addRenderableWidget(browserSearchBox);
+        this.addRenderableWidget(Button.builder(Component.literal("+ New Category"), _ -> openCategoryBuilder(null))
                 .bounds(startX + searchW + 6, 24, newCatW, 18)
                 .build());
-        this.addRenderableWidget(Button.builder(Component.literal("Done"), b -> onClose())
+        this.addRenderableWidget(Button.builder(Component.literal("Done"), _ -> onClose())
                 .bounds(this.width - 66, 6, 58, 18)
                 .build());
 
@@ -319,37 +283,54 @@ public class EntityPortraitConfigScreen extends Screen {
         );
         rebuildBrowserList();
 
-        int popupY = (this.height / 2) + 18;
-        this.browserDeleteConfirmBtn = this.addRenderableWidget(Button.builder(Component.literal("Delete").withStyle(ChatFormatting.RED), b -> {
-            if (this.pendingDeleteCategoryName != null) {
-                EntityPortraitConfig.deleteCategory(this.pendingDeleteCategoryName);
-                this.pendingDeleteCategoryName = null;
-                setBrowserDeletePopupVisible(false);
-                rebuildBrowserList();
-            }
-        }).bounds(centerX - 78, popupY, 72, 20).build());
-
-        this.browserDeleteCancelBtn = this.addRenderableWidget(Button.builder(Component.literal("Cancel"), b -> {
-            this.pendingDeleteCategoryName = null;
-            setBrowserDeletePopupVisible(false);
-        }).bounds(centerX + 6, popupY, 72, 20).build());
+        List<Button> browserPopup = addPopupPair(
+                centerX,
+                Component.literal("Delete").withStyle(ChatFormatting.RED),
+                () -> {
+                    if (this.pendingDeleteCategoryName != null) {
+                        EntityPortraitConfig.deleteCategory(this.pendingDeleteCategoryName);
+                        this.pendingDeleteCategoryName = null;
+                        setBrowserDeletePopupVisible(false);
+                        rebuildBrowserList();
+                    }
+                },
+                () -> {
+                    this.pendingDeleteCategoryName = null;
+                    setBrowserDeletePopupVisible(false);
+                }
+        );
+        this.browserDeleteConfirmBtn = browserPopup.getFirst();
+        this.browserDeleteCancelBtn = browserPopup.getLast();
 
         this.pendingDeleteCategoryName = null;
         setBrowserDeletePopupVisible(false);
     }
 
+    private List<Button> addPopupPair(int centerX, Component confirmLabel, Runnable onConfirm, Runnable onCancel) {
+        int popupY = (this.height / 2) + 18;
+        Button confirmBtn = this.addRenderableWidget(Button.builder(confirmLabel, _ -> onConfirm.run())
+                .bounds(centerX - 78, popupY, 72, 20).build());
+        Button cancelBtn = this.addRenderableWidget(Button.builder(Component.literal("Cancel"), _ -> onCancel.run())
+                .bounds(centerX + 6, popupY, 72, 20).build());
+        return List.of(confirmBtn, cancelBtn);
+    }
+
+    private static void setPopupState(Button confirmBtn, Button cancelBtn, BrowserListWidget listWidget, boolean visible) {
+        if (confirmBtn != null) {
+            confirmBtn.visible = visible;
+            confirmBtn.active = visible;
+        }
+        if (cancelBtn != null) {
+            cancelBtn.visible = visible;
+            cancelBtn.active = visible;
+        }
+        if (listWidget != null) {
+            listWidget.active = !visible;
+        }
+    }
+
     private void setBrowserDeletePopupVisible(boolean visible) {
-        if (this.browserDeleteConfirmBtn != null) {
-            this.browserDeleteConfirmBtn.visible = visible;
-            this.browserDeleteConfirmBtn.active = visible;
-        }
-        if (this.browserDeleteCancelBtn != null) {
-            this.browserDeleteCancelBtn.visible = visible;
-            this.browserDeleteCancelBtn.active = visible;
-        }
-        if (this.browserListWidget != null) {
-            this.browserListWidget.active = !visible;
-        }
+        setPopupState(this.browserDeleteConfirmBtn, this.browserDeleteCancelBtn, this.browserListWidget, visible);
     }
     private void rebuildBrowserList() {
         if (this.browserListWidget == null) return;
@@ -358,13 +339,13 @@ public class EntityPortraitConfigScreen extends Screen {
 // 1. Grouped Categories Section
         List cats = EntityPortraitConfig.getCategories();
         List matchingCats = new ArrayList();
-        for (int i = 0; i < cats.size(); i++) {
-            EntityPortraitConfig.CustomCategory cat = (EntityPortraitConfig.CustomCategory) cats.get(i);
+        for (Object o : cats) {
+            EntityPortraitConfig.CustomCategory cat = (EntityPortraitConfig.CustomCategory) o;
             boolean nameMatch = q.isEmpty() || cat.name.toLowerCase(Locale.ROOT).contains(q);
             boolean memberMatch = false;
             if (!nameMatch) {
                 for (int k = 0; k < cat.keys.size(); k++) {
-                    String key = (String) cat.keys.get(k);
+                    String key = cat.keys.get(k);
                     if (key.toLowerCase(Locale.ROOT).contains(q)
                             || EntityPortraitConfig.formatKeyDisplayName(key).toLowerCase(Locale.ROOT).contains(q)) {
                         memberMatch = true;
@@ -378,28 +359,25 @@ public class EntityPortraitConfigScreen extends Screen {
         }
         if (!matchingCats.isEmpty()) {
             this.browserListWidget.addBrowserEntry(new SectionHeaderEntry("Grouped Categories (" + matchingCats.size() + ")"));
-            for (int i = 0; i < matchingCats.size(); i++) {
-                EntityPortraitConfig.CustomCategory cat = (EntityPortraitConfig.CustomCategory) matchingCats.get(i);
+            for (Object matchingCat : matchingCats) {
+                EntityPortraitConfig.CustomCategory cat = (EntityPortraitConfig.CustomCategory) matchingCat;
                 this.browserListWidget.addBrowserEntry(new GroupBrowserRowEntry(cat));
             }
         }
         // 2. Individual Mobs & Variants Section (Adult and Baby listed as separate rows)
         List variantRows = new ArrayList();
-        for (int i = 0; i < allMobs.size(); i++) {
-            MobEntryInfo info = (MobEntryInfo) allMobs.get(i);
+        for (Object allMob : allMobs) {
+            MobEntryInfo info = (MobEntryInfo) allMob;
+            boolean pathMatches = q.isEmpty() || info.id.getPath().contains(q);
             String adultKey = EntityPortraitConfig.getKey(info.id, false);
             String adultLabel = EntityPortraitConfig.formatKeyDisplayName(adultKey);
-            if (q.isEmpty()
-                    || info.id.getPath().contains(q)
-                    || adultLabel.toLowerCase(Locale.ROOT).contains(q)) {
+            if (pathMatches || adultLabel.toLowerCase(Locale.ROOT).contains(q)) {
                 variantRows.add(new MobVariantRowEntry(info, false));
             }
             if (info.hasBabyVariant) {
                 String babyKey = EntityPortraitConfig.getKey(info.id, true);
                 String babyLabel = EntityPortraitConfig.formatKeyDisplayName(babyKey);
-                if (q.isEmpty()
-                        || info.id.getPath().contains(q)
-                        || babyLabel.toLowerCase(Locale.ROOT).contains(q)) {
+                if (pathMatches || babyLabel.toLowerCase(Locale.ROOT).contains(q)) {
                     variantRows.add(new MobVariantRowEntry(info, true));
                 }
             }
@@ -407,8 +385,8 @@ public class EntityPortraitConfigScreen extends Screen {
 
         if (!variantRows.isEmpty()) {
             this.browserListWidget.addBrowserEntry(new SectionHeaderEntry("Individual Models (" + variantRows.size() + ")"));
-            for (int i = 0; i < variantRows.size(); i++) {
-                this.browserListWidget.addBrowserEntry((ContainerObjectSelectionList.Entry) variantRows.get(i));
+            for (Object variantRow : variantRows) {
+                this.browserListWidget.addBrowserEntry((ContainerObjectSelectionList.Entry) variantRow);
             }
         }
     }
@@ -447,32 +425,36 @@ public class EntityPortraitConfigScreen extends Screen {
         int rowW = Math.min(390, this.width - 24);
         int startX = centerX - rowW / 2;
 
-        this.addRenderableWidget(Button.builder(Component.literal("Done"), b -> onClose())
+        this.addRenderableWidget(Button.builder(Component.literal("Done"), _ -> onClose())
                 .bounds(this.width - 66, 6, 58, 18)
                 .build());
-        this.categoryNameBox = new EditBox(this.font, startX, 24, rowW, 18, Component.literal("Category Name"));
-        this.categoryNameBox.setHint(Component.literal("Enter category name (e.g. Cubic Mobs)...").withStyle(ChatFormatting.DARK_GRAY));
-        this.categoryNameBox.setValue(this.builderCategoryName);
-        this.categoryNameBox.setResponder(val -> this.builderCategoryName = val);
-        this.addRenderableWidget(this.categoryNameBox);
-        this.builderSearchBox = new EditBox(this.font, startX, 46, rowW, 18, Component.literal("Filter mobs..."));
-        this.builderSearchBox.setHint(Component.literal("Filter mobs to add/remove...").withStyle(ChatFormatting.DARK_GRAY));
-        this.builderSearchBox.setValue(this.builderSearchQuery);
-        this.builderSearchBox.setResponder(val -> {
-            this.builderSearchQuery = val;
-            rebuildBuilderList();
-        });
-        this.addRenderableWidget(this.builderSearchBox);
+        this.addRenderableWidget(createHintEditBox(
+                startX, 24, rowW,
+                "Category Name",
+                "Enter category name (e.g. Cubic Mobs)...",
+                this.builderCategoryName,
+                val -> this.builderCategoryName = val
+        ));
+        this.addRenderableWidget(createHintEditBox(
+                startX, 46, rowW,
+                "Filter mobs...",
+                "Filter mobs to add/remove...",
+                this.builderSearchQuery,
+                val -> {
+                    this.builderSearchQuery = val;
+                    rebuildBuilderList();
+                }
+        ));
         this.builderListWidget = this.addRenderableWidget(
                 new BrowserListWidget(this.minecraft, this.width, this.height - 104, 70, 24)
         );
         rebuildBuilderList();
         int btnY = this.height - 26;
-        this.addRenderableWidget(Button.builder(Component.literal("Cancel"), b -> {
+        this.addRenderableWidget(Button.builder(Component.literal("Cancel"), _ -> {
             this.viewMode = ViewMode.BROWSER;
             this.init();
         }).bounds(centerX - 115, btnY, 70, 20).build());
-        Button deleteBtn = this.addRenderableWidget(Button.builder(Component.literal("Delete").withStyle(ChatFormatting.RED), b -> {
+        Button deleteBtn = this.addRenderableWidget(Button.builder(Component.literal("Delete").withStyle(ChatFormatting.RED), _ -> {
             if (this.editingCategoryOriginalName != null) {
                 this.pendingAddConfirmKey = null;
                 this.pendingBuilderDeleteConfirm = true;
@@ -482,7 +464,7 @@ public class EntityPortraitConfigScreen extends Screen {
         }).bounds(centerX - 38, btnY, 70, 20).build());
         deleteBtn.active = (this.editingCategoryOriginalName != null);
 
-        this.addRenderableWidget(Button.builder(Component.literal("Save Category").withStyle(ChatFormatting.GREEN), b -> {
+        this.addRenderableWidget(Button.builder(Component.literal("Save Category").withStyle(ChatFormatting.GREEN), _ -> {
             if (!this.builderSelectedKeys.isEmpty()) {
                 if (this.editingCategoryOriginalName != null && !this.editingCategoryOriginalName.equals(this.builderCategoryName.trim())) {
                     EntityPortraitConfig.deleteCategory(this.editingCategoryOriginalName);
@@ -495,50 +477,52 @@ public class EntityPortraitConfigScreen extends Screen {
         }).bounds(centerX + 39, btnY, 85, 20).build());
 
         // Confirmation popup buttons (shared by Add-Mob warning & Delete-Category warning)
-        int popupY = (this.height / 2) + 18;
-        this.pendingConfirmBtn = this.addRenderableWidget(Button.builder(Component.literal("Confirm").withStyle(ChatFormatting.YELLOW), b -> {
-            if (this.pendingBuilderDeleteConfirm) {
-                if (this.editingCategoryOriginalName != null) {
-                    EntityPortraitConfig.deleteCategory(this.editingCategoryOriginalName);
+        List<Button> builderPopup = addPopupPair(
+                centerX,
+                Component.literal("Confirm").withStyle(ChatFormatting.YELLOW),
+                () -> {
+                    if (this.pendingBuilderDeleteConfirm) {
+                        if (this.editingCategoryOriginalName != null) {
+                            EntityPortraitConfig.deleteCategory(this.editingCategoryOriginalName);
+                        }
+                        this.pendingBuilderDeleteConfirm = false;
+                        setBuilderPopupVisible(false);
+                        this.viewMode = ViewMode.BROWSER;
+                        this.init();
+                        return;
+                    }
+                    if (this.pendingAddConfirmKey != null) {
+                        this.builderSelectedKeys.add(this.pendingAddConfirmKey);
+                        this.pendingAddConfirmKey = null;
+                        setBuilderPopupVisible(false);
+                        rebuildBuilderList();
+                    }
+                },
+                () -> {
+                    this.pendingAddConfirmKey = null;
+                    this.pendingBuilderDeleteConfirm = false;
+                    this.pendingConfirmBtn.setMessage(Component.literal("Confirm").withStyle(ChatFormatting.YELLOW));
+                    setBuilderPopupVisible(false);
                 }
-                this.pendingBuilderDeleteConfirm = false;
-                setBuilderPopupVisible(false);
-                this.viewMode = ViewMode.BROWSER;
-                this.init();
-                return;
-            }
-            if (this.pendingAddConfirmKey != null) {
-                this.builderSelectedKeys.add(this.pendingAddConfirmKey);
-                this.pendingAddConfirmKey = null;
-                setBuilderPopupVisible(false);
-                rebuildBuilderList();
-            }
-        }).bounds(centerX - 78, popupY, 72, 20).build());
-
-        this.pendingCancelBtn = this.addRenderableWidget(Button.builder(Component.literal("Cancel"), b -> {
-            this.pendingAddConfirmKey = null;
-            this.pendingBuilderDeleteConfirm = false;
-            this.pendingConfirmBtn.setMessage(Component.literal("Confirm").withStyle(ChatFormatting.YELLOW));
-            setBuilderPopupVisible(false);
-        }).bounds(centerX + 6, popupY, 72, 20).build());
+        );
+        this.pendingConfirmBtn = builderPopup.getFirst();
+        this.pendingCancelBtn = builderPopup.getLast();
 
         this.pendingAddConfirmKey = null;
         this.pendingBuilderDeleteConfirm = false;
         setBuilderPopupVisible(false);
     }
 
+    private EditBox createHintEditBox(int x, int y, int width, String title, String hint, String value, java.util.function.Consumer<String> responder) {
+        EditBox box = new EditBox(this.font, x, y, width, 18, Component.literal(title));
+        box.setHint(Component.literal(hint).withStyle(ChatFormatting.DARK_GRAY));
+        box.setValue(value);
+        box.setResponder(responder);
+        return box;
+    }
+
     private void setBuilderPopupVisible(boolean visible) {
-        if (this.pendingConfirmBtn != null) {
-            this.pendingConfirmBtn.visible = visible;
-            this.pendingConfirmBtn.active = visible;
-        }
-        if (this.pendingCancelBtn != null) {
-            this.pendingCancelBtn.visible = visible;
-            this.pendingCancelBtn.active = visible;
-        }
-        if (this.builderListWidget != null) {
-            this.builderListWidget.active = !visible;
-        }
+        setPopupState(this.pendingConfirmBtn, this.pendingCancelBtn, this.builderListWidget, visible);
     }
     private void rebuildBuilderList() {
         if (this.builderListWidget == null) return;
@@ -548,66 +532,63 @@ public class EntityPortraitConfigScreen extends Screen {
         List addedRows = new ArrayList();
         List otherRows = new ArrayList();
 
-        for (int i = 0; i < allMobs.size(); i++) {
-            MobEntryInfo info = (MobEntryInfo) allMobs.get(i);
-            String adultKey = EntityPortraitConfig.getKey(info.id, false);
-            String adultLabel = EntityPortraitConfig.formatKeyDisplayName(adultKey);
-            if (q.isEmpty() || adultKey.contains(q) || adultLabel.toLowerCase(Locale.ROOT).contains(q)) {
-                BuilderMemberRowEntry entry = new BuilderMemberRowEntry(adultKey, adultLabel);
-                if (builderSelectedKeys.contains(adultKey)) {
-                    addedRows.add(entry);
-                } else {
-                    otherRows.add(entry);
-                }
-            }
+        for (Object allMob : allMobs) {
+            MobEntryInfo info = (MobEntryInfo) allMob;
+            boolean pathMatches = q.isEmpty() || info.id.getPath().contains(q);
+            addBuilderVariantRow(info, false, q, pathMatches, addedRows, otherRows);
             if (info.hasBabyVariant) {
-                String babyKey = EntityPortraitConfig.getKey(info.id, true);
-                String babyLabel = EntityPortraitConfig.formatKeyDisplayName(babyKey);
-                if (q.isEmpty() || babyKey.contains(q) || babyLabel.toLowerCase(Locale.ROOT).contains(q)) {
-                    BuilderMemberRowEntry entry = new BuilderMemberRowEntry(babyKey, babyLabel);
-                    if (builderSelectedKeys.contains(babyKey)) {
-                        addedRows.add(entry);
-                    } else {
-                        otherRows.add(entry);
-                    }
-                }
+                addBuilderVariantRow(info, true, q, pathMatches, addedRows, otherRows);
             }
         }
 
         if (!addedRows.isEmpty()) {
             this.builderListWidget.addBrowserEntry(new SectionHeaderEntry("Added Members (" + addedRows.size() + ")"));
-            for (int i = 0; i < addedRows.size(); i++) {
-                this.builderListWidget.addBrowserEntry((ContainerObjectSelectionList.Entry) addedRows.get(i));
+            for (Object addedRow : addedRows) {
+                this.builderListWidget.addBrowserEntry((ContainerObjectSelectionList.Entry) addedRow);
             }
         }
         if (!otherRows.isEmpty()) {
             this.builderListWidget.addBrowserEntry(new SectionHeaderEntry("Available Mobs (" + otherRows.size() + ")"));
-            for (int i = 0; i < otherRows.size(); i++) {
-                this.builderListWidget.addBrowserEntry((ContainerObjectSelectionList.Entry) otherRows.get(i));
+            for (Object otherRow : otherRows) {
+                this.builderListWidget.addBrowserEntry((ContainerObjectSelectionList.Entry) otherRow);
             }
         }
     }
+
+    private void addBuilderVariantRow(MobEntryInfo info, boolean isBaby, String q, boolean pathMatches, List addedRows, List otherRows) {
+        String key = EntityPortraitConfig.getKey(info.id, isBaby);
+        String label = EntityPortraitConfig.formatKeyDisplayName(key);
+        if (pathMatches || key.contains(q) || label.toLowerCase(Locale.ROOT).contains(q)) {
+            BuilderMemberRowEntry entry = new BuilderMemberRowEntry(key, label);
+            if (builderSelectedKeys.contains(key)) {
+                addedRows.add(entry);
+            } else {
+                otherRows.add(entry);
+            }
+        }
+    }
+
     // =========================================================================
-// VIEW 3: MODEL CALIBRATION EDITOR (GROUP STACK + DROPDOWNS + AUTO-UNGROUP)
-// =========================================================================
+    // VIEW 3: MODEL CALIBRATION EDITOR (GROUP STACK + DROPDOWNS + AUTO-UNGROUP)
+    // =========================================================================
     private EntityPortraitConfig.CustomCategory getActiveCategory() {
         List cats = EntityPortraitConfig.getCategories();
         if (activeGroupName != null) {
-            for (int i = 0; i < cats.size(); i++) {
-                EntityPortraitConfig.CustomCategory c = (EntityPortraitConfig.CustomCategory) cats.get(i);
+            for (Object cat : cats) {
+                EntityPortraitConfig.CustomCategory c = (EntityPortraitConfig.CustomCategory) cat;
                 if (activeGroupName.equals(c.name)) {
                     return c;
                 }
             }
         }
-        return !cats.isEmpty() ? (EntityPortraitConfig.CustomCategory) cats.get(0) : null;
+        return !cats.isEmpty() ? (EntityPortraitConfig.CustomCategory) cats.getFirst() : null;
     }
     private List getActiveGroupKeys() {
         EntityPortraitConfig.CustomCategory cat = getActiveCategory();
         List result = new ArrayList();
         if (cat == null) return result;
         for (int i = 0; i < cat.keys.size(); i++) {
-            String k = (String) cat.keys.get(i);
+            String k = cat.keys.get(i);
             if (!excludedFromGroup.contains(k)) {
                 result.add(k);
             }
@@ -620,11 +601,11 @@ public class EntityPortraitConfigScreen extends Screen {
         int topY = 26;
 
         // Top-right Done button
-        this.addRenderableWidget(Button.builder(Component.literal("Done"), b -> onClose())
+        this.addRenderableWidget(Button.builder(Component.literal("Done"), _ -> onClose())
                 .bounds(this.width - 66, 6, 58, 18).build());
 
         // Top Row 1: Back to Browser (discards unsaved changes) + Quick Search Box
-        this.addRenderableWidget(Button.builder(Component.literal("← Back"), b -> {
+        this.addRenderableWidget(Button.builder(Component.literal("← Back"), _ -> {
             discardEditorChanges();
             this.viewMode = ViewMode.BROWSER;
             this.openDropdown = DropdownType.NONE;
@@ -643,11 +624,11 @@ public class EntityPortraitConfigScreen extends Screen {
         this.addRenderableWidget(this.quickSearchBox);
 // Top Row 2: Category Dropdown + Mob Dropdown
         int dropY = topY + 22;
-        this.categoryDropdownBtn = this.addRenderableWidget(Button.builder(getCategoryDropdownLabel(), b -> {
+        this.categoryDropdownBtn = this.addRenderableWidget(Button.builder(getCategoryDropdownLabel(), _ -> {
             this.openDropdown = (this.openDropdown == DropdownType.CATEGORY) ? DropdownType.NONE : DropdownType.CATEGORY;
             this.dropdownScrollOffset = 0;
         }).bounds(centerX - 165, dropY, 162, 18).build());
-        this.mobDropdownBtn = this.addRenderableWidget(Button.builder(getMobDropdownLabel(), b -> {
+        this.mobDropdownBtn = this.addRenderableWidget(Button.builder(getMobDropdownLabel(), _ -> {
             this.openDropdown = (this.openDropdown == DropdownType.MOB) ? DropdownType.NONE : DropdownType.MOB;
             this.dropdownScrollOffset = 0;
         }).bounds(centerX + 3, dropY, 162, 18).build());
@@ -655,7 +636,7 @@ public class EntityPortraitConfigScreen extends Screen {
         int variantY = dropY + 22;
         this.variantToggleBtn = this.addRenderableWidget(Button.builder(
                 getVariantButtonLabel(),
-                b -> toggleIndividualVariant()
+                _ -> toggleIndividualVariant()
         ).bounds(centerX - 85, variantY, 170, 18).build());
         updateVariantToggleActive();
         // Parameter Adjustment Rows (each row has [-], an editable text box, and [+])
@@ -663,42 +644,34 @@ public class EntityPortraitConfigScreen extends Screen {
         int rowY = variantY + 26;
 
         this.scaleBox = addAdjustRow(controlsX, rowY,
-                delta -> working.scale = Math.max(0.2f, Math.min(3.0f, working.scale + delta * 0.04f)),
-                val -> working.scale = Math.max(0.2f, Math.min(3.0f, val)));
+                delta -> working.scale = Math.clamp(working.scale + delta * 0.04f, 0.2f, 3.0f),
+                val -> working.scale = Math.clamp(val, 0.2f, 3.0f));
         rowY += 21;
 
-        this.shiftXBox = addAdjustRow(controlsX, rowY,
-                delta -> working.shiftX += delta,
-                val -> working.shiftX = Math.max(-200.0f, Math.min(200.0f, val)));
-        rowY += 21;
-
-        this.shiftYBox = addAdjustRow(controlsX, rowY,
-                delta -> working.shiftY += delta,
-                val -> working.shiftY = Math.max(-200.0f, Math.min(200.0f, val)));
-        rowY += 21;
-
-        this.bottomDropBox = addAdjustRow(controlsX, rowY,
-                delta -> working.bottomDrop += delta,
-                val -> working.bottomDrop = Math.max(-200.0f, Math.min(200.0f, val)));
-        rowY += 21;
-
-        this.lookXBox = addAdjustRow(controlsX, rowY,
-                delta -> working.lookX += delta * 5.0f,
-                val -> working.lookX = Math.max(-180.0f, Math.min(180.0f, val)));
-        rowY += 21;
-
-        this.lookYBox = addAdjustRow(controlsX, rowY,
-                delta -> working.lookY += delta * 5.0f,
-                val -> working.lookY = Math.max(-180.0f, Math.min(180.0f, val)));
-        rowY += 25;
+        EditBox[] boxes = new EditBox[5];
+        float[] steps = {1.0f, 1.0f, 1.0f, 5.0f, 5.0f};
+        float[] limits = {200.0f, 200.0f, 200.0f, 180.0f, 180.0f};
+        java.util.List<java.util.function.Supplier<Float>> getters = java.util.List.of(
+                () -> working.shiftX, () -> working.shiftY, () -> working.bottomDrop, () -> working.lookX, () -> working.lookY
+        );
+        java.util.List<FloatConsumer> setters = java.util.List.of(
+                v -> working.shiftX = v, v -> working.shiftY = v, v -> working.bottomDrop = v, v -> working.lookX = v, v -> working.lookY = v
+        );
+        for (int i = 0; i < 5; i++) {
+            boxes[i] = addClampedAdjustRow(controlsX, rowY + i * 21, steps[i], -limits[i], limits[i], getters.get(i), setters.get(i));
+        }
+        this.shiftXBox = boxes[0];
+        this.shiftYBox = boxes[1];
+        this.bottomDropBox = boxes[2];
+        this.lookXBox = boxes[3];
+        this.lookYBox = boxes[4];
+        rowY += 109;
 
         refreshParamBoxes();
 
         // Save (commits & returns to list) + Reset
-        this.addRenderableWidget(Button.builder(Component.literal("Save"), b -> {
-            commitEditorChangesAndReturn();
-        }).bounds(centerX - 88, rowY, 82, 20).build());
-        this.addRenderableWidget(Button.builder(Component.literal(groupEditMode ? "Reset Group" : "Reset Mob"), b -> resetCurrentSelection())
+        this.addRenderableWidget(Button.builder(Component.literal("Save"), _ -> commitEditorChangesAndReturn()).bounds(centerX - 88, rowY, 82, 20).build());
+        this.addRenderableWidget(Button.builder(Component.literal(groupEditMode ? "Reset Group" : "Reset Mob"), _ -> resetCurrentSelection())
                 .bounds(centerX + 2, rowY, 86, 20).build());
     }
     private void captureSnapshotIfAbsent(String key) {
@@ -707,17 +680,21 @@ public class EntityPortraitConfigScreen extends Screen {
         }
     }
 
+    private static void copyOverrideFields(EntityPortraitConfig.PortraitOverride src, EntityPortraitConfig.PortraitOverride dst) {
+        dst.scale = src.scale;
+        dst.shiftX = src.shiftX;
+        dst.shiftY = src.shiftY;
+        dst.bottomDrop = src.bottomDrop;
+        dst.lookX = src.lookX;
+        dst.lookY = src.lookY;
+    }
+
     private void discardEditorChanges() {
         for (Object entryObj : editorInitialSnapshots.entrySet()) {
             Map.Entry entry = (Map.Entry) entryObj;
             String key = (String) entry.getKey();
             EntityPortraitConfig.PortraitOverride snap = (EntityPortraitConfig.PortraitOverride) entry.getValue();
-            EntityPortraitConfig.getOrCreate(key).scale = snap.scale;
-            EntityPortraitConfig.getOrCreate(key).shiftX = snap.shiftX;
-            EntityPortraitConfig.getOrCreate(key).shiftY = snap.shiftY;
-            EntityPortraitConfig.getOrCreate(key).bottomDrop = snap.bottomDrop;
-            EntityPortraitConfig.getOrCreate(key).lookX = snap.lookX;
-            EntityPortraitConfig.getOrCreate(key).lookY = snap.lookY;
+            copyOverrideFields(snap, EntityPortraitConfig.getOrCreate(key));
         }
         editorInitialSnapshots.clear();
         EntityPortraitConfig.load();
@@ -742,26 +719,14 @@ public class EntityPortraitConfigScreen extends Screen {
         if (working == null) return;
         if (groupEditMode) {
             List activeKeys = getActiveGroupKeys();
-            for (int i = 0; i < activeKeys.size(); i++) {
-                String k = (String) activeKeys.get(i);
+            for (Object activeKey : activeKeys) {
+                String k = (String) activeKey;
                 captureSnapshotIfAbsent(k);
-                EntityPortraitConfig.PortraitOverride live = EntityPortraitConfig.getOrCreate(k);
-                live.scale = working.scale;
-                live.shiftX = working.shiftX;
-                live.shiftY = working.shiftY;
-                live.bottomDrop = working.bottomDrop;
-                live.lookX = working.lookX;
-                live.lookY = working.lookY;
+                copyOverrideFields(working, EntityPortraitConfig.getOrCreate(k));
             }
         } else {
             captureSnapshotIfAbsent(activeIndividualKey);
-            EntityPortraitConfig.PortraitOverride live = EntityPortraitConfig.getOrCreate(activeIndividualKey);
-            live.scale = working.scale;
-            live.shiftX = working.shiftX;
-            live.shiftY = working.shiftY;
-            live.bottomDrop = working.bottomDrop;
-            live.lookX = working.lookX;
-            live.lookY = working.lookY;
+            copyOverrideFields(working, EntityPortraitConfig.getOrCreate(activeIndividualKey));
         }
     }
 
@@ -773,10 +738,10 @@ public class EntityPortraitConfigScreen extends Screen {
             if (cat != null && !cat.keys.isEmpty()) {
                 groupPreviewKeys.addAll(cat.keys);
                 for (int i = 0; i < cat.keys.size(); i++) {
-                    captureSnapshotIfAbsent((String) cat.keys.get(i));
+                    captureSnapshotIfAbsent(cat.keys.get(i));
                 }
                 List active = getActiveGroupKeys();
-                String repKey = !active.isEmpty() ? (String) active.get(0) : (String) cat.keys.get(0);
+                String repKey = !active.isEmpty() ? (String) active.getFirst() : cat.keys.getFirst();
                 working = EntityPortraitConfig.getOrCreate(repKey).copy();
             } else {
                 groupEditMode = false;
@@ -841,16 +806,39 @@ public class EntityPortraitConfigScreen extends Screen {
         void accept(float value);
     }
 
+    private EditBox addClampedAdjustRow(int x, int y, float stepScale, float min, float max, java.util.function.Supplier<Float> getter, FloatConsumer setter) {
+        return addAdjustRow(
+                x, y,
+                delta -> setter.accept(Math.clamp(getter.get() + delta * stepScale, min, max)),
+                val -> setter.accept(Math.clamp(val, min, max))
+        );
+    }
+
     private EditBox addAdjustRow(int x, int y, FloatConsumer stepAdjuster, FloatConsumer directSetter) {
-        this.addRenderableWidget(Button.builder(Component.literal("-"), b -> {
+        this.addRenderableWidget(Button.builder(Component.literal("-"), _ -> {
             if (this.openDropdown != DropdownType.NONE) return;
-            float step = (this.minecraft != null && this.minecraft.hasShiftDown()) ? -5.0f : -1.0f;
+            float step = this.minecraft.hasShiftDown() ? -5.0f : -1.0f;
             stepAdjuster.accept(step);
             refreshParamBoxes();
             previewLiveInMemory();
         }).bounds(x + 72, y, 20, 18).build());
 
-        EditBox box = new EditBox(this.font, x + 94, y, 52, 18, Component.literal("Value"));
+        EditBox box = createParamBox(x + 94, y, directSetter);
+        this.addRenderableWidget(box);
+
+        this.addRenderableWidget(Button.builder(Component.literal("+"), _ -> {
+            if (this.openDropdown != DropdownType.NONE) return;
+            float step = this.minecraft.hasShiftDown() ? 5.0f : 1.0f;
+            stepAdjuster.accept(step);
+            refreshParamBoxes();
+            previewLiveInMemory();
+        }).bounds(x + 148, y, 20, 18).build());
+
+        return box;
+    }
+
+    private EditBox createParamBox(int x, int y, FloatConsumer directSetter) {
+        EditBox box = new EditBox(this.font, x, y, 52, 18, Component.literal("Value"));
         box.setMaxLength(10);
         box.setResponder(text -> {
             if (this.syncingParamBoxes || working == null) return;
@@ -870,16 +858,6 @@ public class EntityPortraitConfigScreen extends Screen {
             } catch (NumberFormatException ignored) {
             }
         });
-        this.addRenderableWidget(box);
-
-        this.addRenderableWidget(Button.builder(Component.literal("+"), b -> {
-            if (this.openDropdown != DropdownType.NONE) return;
-            float step = (this.minecraft != null && this.minecraft.hasShiftDown()) ? 5.0f : 1.0f;
-            stepAdjuster.accept(step);
-            refreshParamBoxes();
-            previewLiveInMemory();
-        }).bounds(x + 148, y, 20, 18).build());
-
         return box;
     }
 
@@ -905,11 +883,11 @@ public class EntityPortraitConfigScreen extends Screen {
     private void resetCurrentSelection() {
         if (groupEditMode) {
             List activeKeys = getActiveGroupKeys();
-            for (int i = 0; i < activeKeys.size(); i++) {
-                EntityPortraitConfig.removeOverride((String) activeKeys.get(i));
+            for (Object activeKey : activeKeys) {
+                EntityPortraitConfig.removeOverride((String) activeKey);
             }
             if (!activeKeys.isEmpty()) {
-                working = EntityPortraitConfig.getDefault((String) activeKeys.get(0));
+                working = EntityPortraitConfig.getDefault((String) activeKeys.getFirst());
             }
         } else {
             EntityPortraitConfig.removeOverride(activeIndividualKey);
@@ -921,22 +899,13 @@ public class EntityPortraitConfigScreen extends Screen {
     // =========================================================================
 // DROPDOWNS, MOUSE INPUT & RENDERING
 // =========================================================================
-    private static class DropdownOption {
-        final String label;
-        final boolean isSelected;
-        final Runnable onSelect;
-        DropdownOption(String label, boolean isSelected, Runnable onSelect) {
-            this.label = label;
-            this.isSelected = isSelected;
-            this.onSelect = onSelect;
-        }
-    }
+    private record DropdownOption(String label, boolean isSelected, Runnable onSelect) {}
     private List buildActiveDropdownOptions() {
         List options = new ArrayList();
         if (this.openDropdown == DropdownType.CATEGORY) {
             List cats = EntityPortraitConfig.getCategories();
-            for (int i = 0; i < cats.size(); i++) {
-                EntityPortraitConfig.CustomCategory cat = (EntityPortraitConfig.CustomCategory) cats.get(i);
+            for (Object o : cats) {
+                EntityPortraitConfig.CustomCategory cat = (EntityPortraitConfig.CustomCategory) o;
                 options.add(new DropdownOption(
                         cat.name + " (" + cat.keys.size() + ")",
                         groupEditMode && cat.name.equals(activeGroupName),
@@ -952,11 +921,12 @@ public class EntityPortraitConfigScreen extends Screen {
             }
         } else if (this.openDropdown == DropdownType.MOB) {
             String q = this.quickSearchQuery.trim().toLowerCase(Locale.ROOT);
-            for (int i = 0; i < allMobs.size(); i++) {
-                MobEntryInfo info = (MobEntryInfo) allMobs.get(i);
+            for (Object allMob : allMobs) {
+                MobEntryInfo info = (MobEntryInfo) allMob;
+                boolean pathMatches = q.isEmpty() || info.id.getPath().contains(q);
                 String adultKey = EntityPortraitConfig.getKey(info.id, false);
                 String adultName = EntityPortraitConfig.formatKeyDisplayName(adultKey);
-                if (q.isEmpty() || adultKey.contains(q) || adultName.toLowerCase(Locale.ROOT).contains(q)) {
+                if (pathMatches || adultKey.contains(q) || adultName.toLowerCase(Locale.ROOT).contains(q)) {
                     options.add(new DropdownOption(
                             adultName,
                             !groupEditMode && adultKey.equals(activeIndividualKey),
@@ -966,7 +936,7 @@ public class EntityPortraitConfigScreen extends Screen {
                 if (info.hasBabyVariant) {
                     String babyKey = EntityPortraitConfig.getKey(info.id, true);
                     String babyName = EntityPortraitConfig.formatKeyDisplayName(babyKey);
-                    if (q.isEmpty() || babyKey.contains(q) || babyName.toLowerCase(Locale.ROOT).contains(q)) {
+                    if (pathMatches || babyKey.contains(q) || babyName.toLowerCase(Locale.ROOT).contains(q)) {
                         options.add(new DropdownOption(
                                 babyName,
                                 !groupEditMode && babyKey.equals(activeIndividualKey),
@@ -998,7 +968,7 @@ public class EntityPortraitConfigScreen extends Screen {
             int boxX = (this.openDropdown == DropdownType.CATEGORY) ? (centerX - 165) : (centerX - 35);
             int boxW = (this.openDropdown == DropdownType.CATEGORY) ? 162 : 200;
             List options = buildActiveDropdownOptions();
-            int maxVisible = Math.min(8, Math.max(1, options.size()));
+            int maxVisible = Math.clamp(options.size(), 1, 8);
             int boxH = maxVisible * 16 + 4;
             if (mouseX >= boxX && mouseX <= boxX + boxW && mouseY >= dropY && mouseY <= dropY + boxH) {
                 int relY = (int) (mouseY - (dropY + 2));
@@ -1068,7 +1038,7 @@ public class EntityPortraitConfigScreen extends Screen {
         return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
     }
     @Override
-    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
+    public void extractRenderState(@NonNull GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         super.extractRenderState(graphics, mouseX, mouseY, delta);
 
         int centerX = this.width / 2;
@@ -1133,11 +1103,6 @@ public class EntityPortraitConfigScreen extends Screen {
         if (advanceTick) {
             lastPreviewStep = currentStep;
         }
-        HudConfig cfg = HudConfig.INSTANCE;
-        float effectiveScale = 0.75f * (Math.max(50, Math.min(200, cfg.targetInfoScale)) / 100.0f);
-        String anchorName = cfg.targetInfoAnchor.name();
-        float pivotX = anchorName.contains("RIGHT") ? (float) graphics.guiWidth() : (anchorName.contains("CENTER") ? graphics.guiWidth() / 2.0f : 0.0f);
-        float pivotY = anchorName.contains("BOTTOM") ? (float) graphics.guiHeight() : (anchorName.startsWith("MIDDLE") ? graphics.guiHeight() / 2.0f : 0.0f);
         if (groupEditMode && !groupPreviewKeys.isEmpty()) {
             int stackX = centerX - 185;
             int stackY = 98;
@@ -1155,16 +1120,7 @@ public class EntityPortraitConfigScreen extends Screen {
                     if (advanceTick) {
                         stepPreviewEntity(ent, currentStep);
                     }
-                    int boxScreenX = stackX + 2;
-                    int boxScreenY = itemY + 1;
-                    int unscaledBoxX = Math.round(pivotX + (boxScreenX - pivotX) / effectiveScale);
-                    int unscaledBoxY = Math.round(pivotY + (boxScreenY - pivotY) / effectiveScale);
-                    graphics.pose().pushMatrix();
-                    graphics.pose().translate(pivotX, pivotY);
-                    graphics.pose().scale(effectiveScale, effectiveScale);
-                    graphics.pose().translate(-pivotX, -pivotY);
-                    TargetInfoHud.renderEntityPortraitBox(graphics, unscaledBoxX, unscaledBoxY, 36, ent, key);
-                    graphics.pose().popMatrix();
+                    renderScaledPortrait(graphics, ent, key, stackX + 2, itemY + 1, true);
                 }
                 String mobLabel = EntityPortraitConfig.formatKeyDisplayName(key);
                 String trimmedName = this.font.plainSubstrByWidth(mobLabel, 110);
@@ -1183,30 +1139,42 @@ public class EntityPortraitConfigScreen extends Screen {
                 if (advanceTick) {
                     stepPreviewEntity(single, currentStep);
                 }
-                int previewBoxX = centerX - 140;
-                int previewBoxY = 122;
-                graphics.pose().pushMatrix();
-                graphics.pose().translate(pivotX, pivotY);
-                graphics.pose().scale(effectiveScale, effectiveScale);
-                graphics.pose().translate(-pivotX, -pivotY);
-                TargetInfoHud.renderEntityPortraitBox(graphics, previewBoxX, previewBoxY, 36, single, activeIndividualKey);
-                graphics.pose().popMatrix();
+                renderScaledPortrait(graphics, single, activeIndividualKey, centerX - 140, 122, false);
             }
         }
+
         int controlsX = centerX - 10;
         int rowY = 92;
         if (working != null) {
-            drawParam(graphics, controlsX, rowY, "Scale", String.format(Locale.ROOT, "%.2fx", working.scale));
-            drawParam(graphics, controlsX, rowY + 21, "Shift X", String.format(Locale.ROOT, "%.1f", working.shiftX));
-            drawParam(graphics, controlsX, rowY + 42, "Shift Y", String.format(Locale.ROOT, "%.1f", working.shiftY));
-            drawParam(graphics, controlsX, rowY + 63, "Bottom Drop", String.format(Locale.ROOT, "%.1f", working.bottomDrop));
-            drawParam(graphics, controlsX, rowY + 84, "Look X", String.format(Locale.ROOT, "%.0f", working.lookX));
-            drawParam(graphics, controlsX, rowY + 105, "Look Y", String.format(Locale.ROOT, "%.0f", working.lookY));
+            drawParam(graphics, controlsX, rowY, "Scale");
+            drawParam(graphics, controlsX, rowY + 21, "Shift X");
+            drawParam(graphics, controlsX, rowY + 42, "Shift Y");
+            drawParam(graphics, controlsX, rowY + 63, "Bottom Drop");
+            drawParam(graphics, controlsX, rowY + 84, "Look X");
+            drawParam(graphics, controlsX, rowY + 105, "Look Y");
         }
         graphics.centeredText(this.font, "Tip: Hold SHIFT while clicking - / + for 5x steps", centerX, rowY + 154, 0xFF94A3B8);
         if (this.openDropdown != DropdownType.NONE) {
             renderDropdownOverlay(graphics, mouseX, mouseY);
         }
+    }
+
+    private static void renderScaledPortrait(GuiGraphicsExtractor graphics, LivingEntity ent, String key, int boxX, int boxY, boolean convertFromScreenCoords) {
+        HudConfig cfg = HudConfig.INSTANCE;
+        float effectiveScale = 0.75f * (Math.clamp(cfg.targetInfoScale, 50, 200) / 100.0f);
+        String anchorName = cfg.targetInfoAnchor.name();
+        float pivotX = anchorName.contains("RIGHT") ? (float) graphics.guiWidth() : (anchorName.contains("CENTER") ? graphics.guiWidth() / 2.0f : 0.0f);
+        float pivotY = anchorName.contains("BOTTOM") ? (float) graphics.guiHeight() : (anchorName.startsWith("MIDDLE") ? graphics.guiHeight() / 2.0f : 0.0f);
+
+        int drawX = convertFromScreenCoords ? Math.round(pivotX + (boxX - pivotX) / effectiveScale) : boxX;
+        int drawY = convertFromScreenCoords ? Math.round(pivotY + (boxY - pivotY) / effectiveScale) : boxY;
+
+        graphics.pose().pushMatrix();
+        graphics.pose().translate(pivotX, pivotY);
+        graphics.pose().scale(effectiveScale, effectiveScale);
+        graphics.pose().translate(-pivotX, -pivotY);
+        TargetInfoHud.renderEntityPortraitBox(graphics, drawX, drawY, 36, ent, key);
+        graphics.pose().popMatrix();
     }
 
     private void drawWarningPopup(GuiGraphicsExtractor graphics, int centerX, String header, String line1, String line2, int borderColor) {
@@ -1248,11 +1216,7 @@ public class EntityPortraitConfigScreen extends Screen {
             float flap = (currentStep % 200L) / 200.0f;
             dragon.oFlapTime = flap;
             dragon.flapTime = flap;
-            float yaw = 25.0f + (working != null ? working.lookX * 0.5f : 0.0f);
-            float pitch = 0.12f + (working != null ? working.lookY * 0.01f : 0.0f);
-            for (int i = 0; i < 64; i++) {
-                dragon.flightHistory.record(i * pitch, yaw);
-            }
+            TargetInfoHud.applyDragonFlightHistory(dragon, working);
         }
     }
     private void renderDropdownOverlay(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
@@ -1287,26 +1251,14 @@ public class EntityPortraitConfigScreen extends Screen {
             graphics.text(this.font, trimmed, boxX + 6, itemY + 4, color, true);
         }
     }
-    private void drawParam(GuiGraphicsExtractor graphics, int x, int y, String name, String val) {
+    private void drawParam(GuiGraphicsExtractor graphics, int x, int y, String name) {
         graphics.text(this.font, name, x, y + 5, 0xFFE2E8F0, true);
-    }
-    private static String formatMobName(String path) {
-        String[] parts = path.split("_");
-        StringBuilder sb = new StringBuilder();
-        for (String p : parts) {
-            if (p.isEmpty()) continue;
-            if (!sb.isEmpty()) sb.append(' ');
-            sb.append(p.substring(0, 1).toUpperCase(Locale.ROOT)).append(p.substring(1));
-        }
-        return sb.toString();
     }
     @Override
     public void onClose() {
         EntityPortraitConfig.save();
         EntityPortraitConfig.saveGroups();
-        if (this.minecraft != null) {
-            this.minecraft.setScreenAndShow(this.parent);
-        }
+        this.minecraft.setScreenAndShow(this.parent);
     }
     // =========================================================================
 // LIST WIDGETS & ENTRIES (BROWSER & CATEGORY BUILDER)
@@ -1332,7 +1284,7 @@ public class EntityPortraitConfigScreen extends Screen {
             this.title = title;
         }
         @Override
-        public void extractContent(GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean isHovered, float partialTick) {
+        public void extractContent(@NonNull GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean isHovered, float partialTick) {
             Font font = Minecraft.getInstance().font;
             int x = this.getX();
             int y = this.getY();
@@ -1345,15 +1297,45 @@ public class EntityPortraitConfigScreen extends Screen {
             graphics.centeredText(font, Component.literal(title).withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD), centerX, y + 14, 0xFFFFD54F);
         }
         @Override
-        public List children() {
+        public @NonNull List children() {
             return List.of();
         }
         @Override
-        public List narratables() {
+        public @NonNull List narratables() {
             return List.of();
         }
     }
-    private class GroupBrowserRowEntry extends ContainerObjectSelectionList.Entry {
+    private abstract static class AbstractBrowserRowEntry extends ContainerObjectSelectionList.Entry {
+        protected boolean shouldHighlightRow(boolean isHovered) {
+            return isHovered;
+        }
+
+        protected abstract void renderRow(GuiGraphicsExtractor graphics, Font font, int x, int y, int width, int mouseX, int mouseY, float partialTick);
+
+        @Override
+        public final void extractContent(@NonNull GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean isHovered, float partialTick) {
+            int x = this.getX();
+            int y = this.getY();
+            int width = this.getWidth();
+            if (shouldHighlightRow(isHovered)) {
+                graphics.fill(x, y, x + width, y + this.getHeight(), 0x22FFFFFF);
+            }
+            renderRow(graphics, Minecraft.getInstance().font, x, y, width, mouseX, mouseY, partialTick);
+        }
+
+        protected static void drawRowButton(Button btn, int bx, int by, GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+            btn.setX(bx);
+            btn.setY(by);
+            btn.extractRenderState(graphics, mouseX, mouseY, partialTick);
+        }
+
+        @Override
+        public @NonNull List narratables() {
+            return children();
+        }
+    }
+
+    private class GroupBrowserRowEntry extends AbstractBrowserRowEntry {
         private final EntityPortraitConfig.CustomCategory category;
         private final Button editGroupBtn;
         private final Button membersBtn;
@@ -1361,15 +1343,15 @@ public class EntityPortraitConfigScreen extends Screen {
 
         GroupBrowserRowEntry(EntityPortraitConfig.CustomCategory category) {
             this.category = category;
-            this.editGroupBtn = Button.builder(Component.literal("Edit Group"), b -> {
+            this.editGroupBtn = Button.builder(Component.literal("Edit Group"), _ -> {
                 if (pendingDeleteCategoryName == null) openEditorForGroup(category.name);
             }).bounds(0, 0, 64, 20).build();
 
-            this.membersBtn = Button.builder(Component.literal("Members"), b -> {
+            this.membersBtn = Button.builder(Component.literal("Members"), _ -> {
                 if (pendingDeleteCategoryName == null) openCategoryBuilder(category);
             }).bounds(0, 0, 52, 20).build();
 
-            this.deleteBtn = Button.builder(Component.literal("✕").withStyle(ChatFormatting.RED), b -> {
+            this.deleteBtn = Button.builder(Component.literal("✕").withStyle(ChatFormatting.RED), _ -> {
                 if (pendingDeleteCategoryName == null) {
                     pendingDeleteCategoryName = category.name;
                     setBrowserDeletePopupVisible(true);
@@ -1378,14 +1360,12 @@ public class EntityPortraitConfigScreen extends Screen {
         }
 
         @Override
-        public void extractContent(GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean isHovered, float partialTick) {
-            Font font = Minecraft.getInstance().font;
-            int x = this.getX();
-            int y = this.getY();
-            int width = this.getWidth();
-            if (isHovered && pendingDeleteCategoryName == null) {
-                graphics.fill(x, y, x + width, y + this.getHeight(), 0x22FFFFFF);
-            }
+        protected boolean shouldHighlightRow(boolean isHovered) {
+            return isHovered && pendingDeleteCategoryName == null;
+        }
+
+        @Override
+        protected void renderRow(GuiGraphicsExtractor graphics, Font font, int x, int y, int width, int mouseX, int mouseY, float partialTick) {
 
             int rightControlsW = 148;
             int textMaxW = Math.max(40, width - rightControlsW - 12);
@@ -1395,7 +1375,7 @@ public class EntityPortraitConfigScreen extends Screen {
             StringBuilder sb = new StringBuilder();
             for (int i = 0; i < category.keys.size(); i++) {
                 if (i > 0) sb.append(", ");
-                sb.append(EntityPortraitConfig.formatKeyDisplayName((String) category.keys.get(i)));
+                sb.append(EntityPortraitConfig.formatKeyDisplayName(category.keys.get(i)));
             }
             String trimmedSub = font.plainSubstrByWidth(sb.toString(), textMaxW);
             graphics.text(font, trimmedSub, x + 6, y + 19, 0xFF94A3B8, false);
@@ -1404,77 +1384,40 @@ public class EntityPortraitConfigScreen extends Screen {
             int membersX = delX - 55;
             int editX = membersX - 67;
 
-            this.editGroupBtn.setX(editX);
-            this.editGroupBtn.setY(y + 7);
-            this.editGroupBtn.extractRenderState(graphics, mouseX, mouseY, partialTick);
-
-            this.membersBtn.setX(membersX);
-            this.membersBtn.setY(y + 7);
-            this.membersBtn.extractRenderState(graphics, mouseX, mouseY, partialTick);
-
-            this.deleteBtn.setX(delX);
-            this.deleteBtn.setY(y + 7);
-            this.deleteBtn.extractRenderState(graphics, mouseX, mouseY, partialTick);
+            drawRowButton(this.editGroupBtn, editX, y + 7, graphics, mouseX, mouseY, partialTick);
+            drawRowButton(this.membersBtn, membersX, y + 7, graphics, mouseX, mouseY, partialTick);
+            drawRowButton(this.deleteBtn, delX, y + 7, graphics, mouseX, mouseY, partialTick);
         }
 
         @Override
-        public List children() {
-            return List.of(this.editGroupBtn, this.membersBtn, this.deleteBtn);
-        }
-
-        @Override
-        public List narratables() {
+        public @NonNull List children() {
             return List.of(this.editGroupBtn, this.membersBtn, this.deleteBtn);
         }
     }
-    private class MobVariantRowEntry extends ContainerObjectSelectionList.Entry {
-        private final MobEntryInfo info;
+    private class MobVariantRowEntry extends AbstractBrowserRowEntry {
         private final boolean isBaby;
         private final String key;
         private final String label;
         private final Button editBtn;
 
         MobVariantRowEntry(MobEntryInfo info, boolean isBaby) {
-            this.info = info;
             this.isBaby = isBaby;
             this.key = EntityPortraitConfig.getKey(info.id, isBaby);
             this.label = EntityPortraitConfig.formatKeyDisplayName(this.key);
 
-            this.editBtn = Button.builder(Component.literal("Edit"), b -> openEditorForIndividual(this.key))
+            this.editBtn = Button.builder(Component.literal("Edit"), _ -> openEditorForIndividual(this.key))
                     .bounds(0, 0, 52, 20)
                     .build();
         }
 
         @Override
-        public void extractContent(GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean isHovered, float partialTick) {
-            Font font = Minecraft.getInstance().font;
-            int x = this.getX();
-            int y = this.getY();
-            int width = this.getWidth();
-            if (isHovered) {
-                graphics.fill(x, y, x + width, y + this.getHeight(), 0x22FFFFFF);
-            }
-
-            HudConfig cfg = HudConfig.INSTANCE;
-            float effectiveScale = 0.75f * (Math.max(50, Math.min(200, cfg.targetInfoScale)) / 100.0f);
-            String anchorName = cfg.targetInfoAnchor.name();
-            float pivotX = anchorName.contains("RIGHT") ? (float) graphics.guiWidth() : (anchorName.contains("CENTER") ? graphics.guiWidth() / 2.0f : 0.0f);
-            float pivotY = anchorName.contains("BOTTOM") ? (float) graphics.guiHeight() : (anchorName.startsWith("MIDDLE") ? graphics.guiHeight() / 2.0f : 0.0f);
+        protected void renderRow(GuiGraphicsExtractor graphics, Font font, int x, int y, int width, int mouseX, int mouseY, float partialTick) {
 
             LivingEntity previewEnt = getOrCreatePreviewForKey(this.key);
             if (previewEnt != null) {
                 long step = System.currentTimeMillis() / 50L;
                 stepPreviewEntity(previewEnt, step);
-                int boxScreenX = x + 4;
-                int boxScreenY = y + 4;
-                int unscaledX = Math.round(pivotX + (boxScreenX - pivotX) / effectiveScale);
-                int unscaledY = Math.round(pivotY + (boxScreenY - pivotY) / effectiveScale);
-                graphics.pose().pushMatrix();
-                graphics.pose().translate(pivotX, pivotY);
-                graphics.pose().scale(effectiveScale, effectiveScale);
-                graphics.pose().translate(-pivotX, -pivotY);
-                TargetInfoHud.renderEntityPortraitBox(graphics, unscaledX, unscaledY, 36, previewEnt, this.key);
-                graphics.pose().popMatrix();
+                renderScaledPortrait(graphics, previewEnt, this.key, x + 4, y + 4, true);
             }
 
             int textStartX = x + 36;
@@ -1487,23 +1430,16 @@ public class EntityPortraitConfigScreen extends Screen {
             String trimmedSub = font.plainSubstrByWidth(sub, Math.max(30, (x + width - rightControlsW) - textStartX));
             graphics.text(font, trimmedSub, textStartX, y + 19, (cat != null) ? 0xFFFFD54F : 0xFF94A3B8, false);
 
-            this.editBtn.setX(x + width - 56);
-            this.editBtn.setY(y + 7);
-            this.editBtn.extractRenderState(graphics, mouseX, mouseY, partialTick);
+            drawRowButton(this.editBtn, x + width - 56, y + 7, graphics, mouseX, mouseY, partialTick);
         }
 
         @Override
-        public List children() {
-            return List.of(this.editBtn);
-        }
-
-        @Override
-        public List narratables() {
+        public @NonNull List children() {
             return List.of(this.editBtn);
         }
     }
 
-    private class BuilderMemberRowEntry extends ContainerObjectSelectionList.Entry {
+    private class BuilderMemberRowEntry extends AbstractBrowserRowEntry {
         private final String key;
         private final String label;
         private final String lockedInCategory;
@@ -1519,7 +1455,7 @@ public class EntityPortraitConfigScreen extends Screen {
             this.lockedInCategory = belongsToOther ? existingCat.name : null;
 
             if (this.lockedInCategory != null) {
-                this.toggleBtn = Button.builder(Component.literal("In Group").withStyle(ChatFormatting.DARK_GRAY), b -> {})
+                this.toggleBtn = Button.builder(Component.literal("In Group").withStyle(ChatFormatting.DARK_GRAY), _ -> {})
                         .bounds(0, 0, 64, 18)
                         .build();
                 this.toggleBtn.active = false;
@@ -1544,14 +1480,12 @@ public class EntityPortraitConfigScreen extends Screen {
         }
 
         @Override
-        public void extractContent(GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean isHovered, float partialTick) {
-            Font font = Minecraft.getInstance().font;
-            int x = this.getX();
-            int y = this.getY();
-            int width = this.getWidth();
-            if (isHovered && this.lockedInCategory == null) {
-                graphics.fill(x, y, x + width, y + this.getHeight(), 0x22FFFFFF);
-            }
+        protected boolean shouldHighlightRow(boolean isHovered) {
+            return isHovered && this.lockedInCategory == null;
+        }
+
+        @Override
+        protected void renderRow(GuiGraphicsExtractor graphics, Font font, int x, int y, int width, int mouseX, int mouseY, float partialTick) {
 
             if (this.lockedInCategory != null) {
                 String info = label + " (In: " + this.lockedInCategory + ")";
@@ -1561,18 +1495,11 @@ public class EntityPortraitConfigScreen extends Screen {
                 graphics.text(font, label, x + 8, y + 6, builderSelectedKeys.contains(key) ? 0xFFFFD54F : 0xFFFFFFFF, true);
             }
 
-            this.toggleBtn.setX(x + width - 70);
-            this.toggleBtn.setY(y + 2);
-            this.toggleBtn.extractRenderState(graphics, mouseX, mouseY, partialTick);
+            drawRowButton(this.toggleBtn, x + width - 70, y + 2, graphics, mouseX, mouseY, partialTick);
         }
 
         @Override
-        public List children() {
-            return List.of(this.toggleBtn);
-        }
-
-        @Override
-        public List narratables() {
+        public @NonNull List children() {
             return List.of(this.toggleBtn);
         }
     }
