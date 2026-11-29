@@ -16,12 +16,14 @@ loom {
 
 	runs {
 		client {
-			programArgs "--username", "LockJinns"
+			programArguments.addAll "--username", "LockJinns"
 		}
 	}
 	mods {
 		"lock-hud" {
+			//noinspection GroovyAssignabilityCheck
 			sourceSet sourceSets.main
+			//noinspection GroovyAssignabilityCheck
 			sourceSet sourceSets.client
 		}
 	}
@@ -71,7 +73,8 @@ jar {
 // configure the maven publication
 publishing {
 	publications {
-		create("mavenJava", MavenPublication) {
+		register("mavenJava", MavenPublication) {
+			//noinspection GroovyAssignabilityCheck
 			from components.java
 		}
 	}
