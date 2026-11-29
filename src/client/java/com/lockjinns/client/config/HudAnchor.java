@@ -25,23 +25,22 @@ public enum HudAnchor {
      * Computes the final top-left X coordinate for a widget of given width.
      */
     public int resolveX(int screenWidth, int elementWidth, int offsetX) {
-        int baseX = switch (this) {
-            case TOP_LEFT, MIDDLE_LEFT, BOTTOM_LEFT -> 6;
-            case TOP_CENTER, MIDDLE_CENTER, BOTTOM_CENTER -> (screenWidth - elementWidth) / 2;
-            case TOP_RIGHT, MIDDLE_RIGHT, BOTTOM_RIGHT -> screenWidth - elementWidth - 6;
-        };
-        return baseX + offsetX;
+        return resolveAxis(screenWidth, elementWidth, offsetX, ordinal() % 3);
     }
 
     /**
      * Computes the final top-left Y coordinate for a widget of given height.
      */
     public int resolveY(int screenHeight, int elementHeight, int offsetY) {
-        int baseY = switch (this) {
-            case TOP_LEFT, TOP_CENTER, TOP_RIGHT -> 6;
-            case MIDDLE_LEFT, MIDDLE_CENTER, MIDDLE_RIGHT -> (screenHeight - elementHeight) / 2;
-            case BOTTOM_LEFT, BOTTOM_CENTER, BOTTOM_RIGHT -> screenHeight - elementHeight - 6;
+        return resolveAxis(screenHeight, elementHeight, offsetY, ordinal() / 3);
+    }
+
+    private static int resolveAxis(int screenSize, int elementSize, int offset, int alignment) {
+        int base = switch (alignment) {
+            case 0 -> 6;
+            case 1 -> (screenSize - elementSize) / 2;
+            default -> screenSize - elementSize - 6;
         };
-        return baseY + offsetY;
+        return base + offset;
     }
 }

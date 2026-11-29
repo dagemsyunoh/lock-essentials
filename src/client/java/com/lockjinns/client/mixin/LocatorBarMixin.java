@@ -15,7 +15,6 @@ import net.minecraft.util.ARGB;
 import net.minecraft.util.Mth;
 import net.minecraft.world.TickRateManager;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.waypoints.PartialTickSupplier;
 import net.minecraft.world.waypoints.TrackedWaypoint;
 import net.minecraft.world.waypoints.Waypoint;
@@ -28,33 +27,36 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.UUID;
 
+@SuppressWarnings("unused")
 @Mixin(LocatorBar.class)
 public abstract class LocatorBarMixin implements ContextualBar {
 
     @Shadow
     @Final
-    private static Identifier LOCATOR_BAR_ARROW_UP;
+    protected static Identifier LOCATOR_BAR_ARROW_UP;
 
     @Shadow
     @Final
-    private static Identifier LOCATOR_BAR_ARROW_DOWN;
+    protected static Identifier LOCATOR_BAR_ARROW_DOWN;
 
     @Shadow
     @Final
-    private Minecraft minecraft;
+    protected Minecraft minecraft;
 
     @Inject(method = "extractRenderState", at = @At("HEAD"), cancellable = true)
-    private void lockhud$renderPlayerHeadsOnLocator(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker, CallbackInfo ci) {
+    protected void lockhud$renderPlayerHeadsOnLocator(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker, CallbackInfo ci) {
         if (!HudConfig.INSTANCE.locatorPlayerHeads) return;
 
         int top = this.top(this.minecraft.getWindow());
         Entity cameraEntity = this.minecraft.getCameraEntity();
-        if (cameraEntity != null && this.minecraft.player != null && this.minecraft.player.connection != null) {
-            Level level = cameraEntity.level();
+        var player = this.minecraft.player;
+        var level = this.minecraft.level;
+        if (cameraEntity != null && player != null && level != null) {
+            var connection = player.connection;
             TickRateManager tickRateManager = level.tickRateManager();
             PartialTickSupplier partialTickSupplier = (entity) -> deltaTracker.getGameTimeDeltaPartialTick(!tickRateManager.isEntityFrozen(entity));
 
-            this.minecraft.player.connection.getWaypointManager().forEachWaypoint(cameraEntity, (waypoint) -> {
+            connection.getWaypointManager().forEachWaypoint(cameraEntity, (waypoint) -> {
                 UUID waypointUuid = waypoint.id().left().orElse(null);
                 if (waypointUuid != null && waypointUuid.equals(cameraEntity.getUUID())) {
                     return;
@@ -71,7 +73,7 @@ public abstract class LocatorBarMixin implements ContextualBar {
                 int drawY = top - 2;
 
                 PlayerInfo playerInfo = (waypointUuid != null)
-                        ? this.minecraft.player.connection.getPlayerInfo(waypointUuid)
+                        ? connection.getPlayerInfo(waypointUuid)
                         : null;
 
                 if (playerInfo != null) {

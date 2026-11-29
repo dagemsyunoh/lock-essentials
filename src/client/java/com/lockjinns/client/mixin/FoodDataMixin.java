@@ -6,11 +6,12 @@ import net.minecraft.world.food.FoodData;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 
+@SuppressWarnings("unused")
 @Mixin(FoodData.class)
 public abstract class FoodDataMixin implements ExhaustionAccess {
 
     @Shadow
-    private float exhaustionLevel;
+    protected float exhaustionLevel;
 
     @Override
     public float lockshud$getExhaustionLevel() {

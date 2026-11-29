@@ -67,8 +67,6 @@ public class HeldItemTooltipHud {
     private static int lastTooltipTopY = -1;
 
     private static LocalPlayer trackedPlayer = null;
-    private static Identifier cachedGrayFull = null;
-    private static Identifier cachedGrayHalf = null;
 
     public static int getActiveTooltipTopY() {
         return (HudConfig.INSTANCE.heldItemTooltipEnabled && tooltipTicks > 0) ? lastTooltipTopY : -1;
@@ -121,7 +119,7 @@ public class HeldItemTooltipHud {
         );
 
         Component title = !vanillaLines.isEmpty()
-                ? vanillaLines.get(0)
+                ? vanillaLines.getFirst()
                 : stack.getHoverName().copy().withStyle(stack.getRarity().color());
 
         List<Component> extra = new ArrayList<>();
@@ -194,28 +192,29 @@ public class HeldItemTooltipHud {
 
         for (MobEffectInstance inst : allEffects) {
             int dur = inst.isInfiniteDuration() ? -1 : Math.max(0, inst.getDuration());
-            if (inst.getEffect().is(MobEffects.INSTANT_HEALTH)) {
+            var effectHolder = inst.getEffect();
+            if (effectHolder.equals(MobEffects.INSTANT_HEALTH)) {
                 foodHeal += (float) (4 << inst.getAmplifier());
-            } else if (inst.getEffect().is(MobEffects.ABSORPTION)) {
+            } else if (effectHolder.equals(MobEffects.ABSORPTION)) {
                 foodAbsorption += 4.0f * (inst.getAmplifier() + 1);
                 absorptionDurationTicks = Math.max(absorptionDurationTicks, dur);
-            } else if (inst.getEffect().is(MobEffects.INSTANT_DAMAGE)) {
+            } else if (effectHolder.equals(MobEffects.INSTANT_DAMAGE)) {
                 heartDamage += (float) (6 << inst.getAmplifier());
-            } else if (inst.getEffect().is(MobEffects.REGENERATION)) {
+            } else if (effectHolder.equals(MobEffects.REGENERATION)) {
                 int tickRate = Math.max(1, 50 >> Math.min(inst.getAmplifier(), 5));
                 healPerSec += 10.0f / (float) tickRate;
                 healDurationTicks = Math.max(healDurationTicks, dur);
-            } else if (inst.getEffect().is(MobEffects.POISON)) {
+            } else if (effectHolder.equals(MobEffects.POISON)) {
                 int tickRate = Math.max(1, 25 >> Math.min(inst.getAmplifier(), 5));
                 damagePerSec += 10.0f / (float) tickRate;
                 damageDurationTicks = Math.max(damageDurationTicks, dur);
                 damageDotColor = 0xFF87A32A;
-            } else if (inst.getEffect().is(MobEffects.WITHER)) {
+            } else if (effectHolder.equals(MobEffects.WITHER)) {
                 int tickRate = Math.max(1, 40 >> Math.min(inst.getAmplifier(), 5));
                 damagePerSec += 10.0f / (float) tickRate;
                 damageDurationTicks = Math.max(damageDurationTicks, dur);
                 damageDotColor = 0xFF3E3535;
-            } else if (inst.getEffect().is(MobEffects.HUNGER)) {
+            } else if (effectHolder.equals(MobEffects.HUNGER)) {
                 hasHungerEffect = true;
                 hungerDurationTicks = Math.max(hungerDurationTicks, dur);
             }
@@ -314,12 +313,16 @@ public class HeldItemTooltipHud {
         lastTooltipTopY = Math.round(pivotY - scaledBoxH);
     }
     static int computeHotbarClearanceY(Minecraft mc, HudConfig cfg, int screenHeight) {
+        LocalPlayer player = mc.player;
+        if (player == null) {
+            return screenHeight - 28;
+        }
         boolean hasSurvivalStatusBars = (mc.gameMode != null && mc.gameMode.canHurtPlayer())
                 && (cfg.healthEnabled || cfg.armorEnabled || cfg.hungerEnabled);
         boolean hasContextualBar = (mc.gameMode != null && mc.gameMode.hasExperience()
-                && (cfg.alwaysShowExpAndLevel || mc.player.experienceDisplayStartTick > 0))
-                || (cfg.alwaysShowLocator && mc.player.connection.getWaypointManager().hasWaypoints())
-                || (mc.player.jumpableVehicle() != null && mc.player.getJumpRidingScale() > 0.0f);
+                && (cfg.alwaysShowExpAndLevel || player.experienceDisplayStartTick > 0))
+                || (cfg.alwaysShowLocator && player.connection.getWaypointManager().hasWaypoints())
+                || (player.jumpableVehicle() != null && player.getJumpRidingScale() > 0.0f);
         if (hasSurvivalStatusBars) {
             return screenHeight - 58 - HudBarState.getExtraBarLift();
         } else if (hasContextualBar) {
@@ -422,12 +425,7 @@ public class HeldItemTooltipHud {
             for (int i = 0; i < hungerSlots; i++) {
                 int iconX = startX + (hungerSlots - 1 - i) * 9;
                 int pointStart = i * 2;
-                graphics.blitSprite(RenderPipelines.GUI_TEXTURED, emptySprite, iconX, rowY, 9, 9, tint);
-                if (pointStart + 1 < hunger) {
-                    graphics.blitSprite(RenderPipelines.GUI_TEXTURED, fullSprite, iconX, rowY, 9, 9, tint);
-                } else if (pointStart < hunger) {
-                    graphics.blitSprite(RenderPipelines.GUI_TEXTURED, halfSprite, iconX, rowY, 9, 9, tint);
-                }
+                CustomHungerHud.drawIconSlot(graphics, emptySprite, fullSprite, halfSprite, iconX, rowY, pointStart, hunger, tint);
             }
             if (tooltipHasHungerEffect && tooltipHungerDurationTicks > 0) {
                 String hungerDur = formatDurationSuffix(tooltipHungerDurationTicks).trim();
@@ -443,12 +441,7 @@ public class HeldItemTooltipHud {
                 int pointStart = i * 2;
                 float satInSlot = Math.min(2.0f, saturation - pointStart);
                 int stage = Mth.clamp(Math.round(satInSlot * 2.0f), 1, 4);
-                graphics.blitSprite(RenderPipelines.GUI_TEXTURED, emptySprite, iconX, rowY, 9, 9, tint);
-                if (stage >= 4) {
-                    graphics.blitSprite(RenderPipelines.GUI_TEXTURED, fullSprite, iconX, rowY, 9, 9, tint);
-                } else if (stage >= 2) {
-                    graphics.blitSprite(RenderPipelines.GUI_TEXTURED, halfSprite, iconX, rowY, 9, 9, tint);
-                }
+                CustomHungerHud.drawIconSlot(graphics, emptySprite, fullSprite, halfSprite, iconX, rowY, pointStart, hunger, tint);
                 Identifier satStageTex = getOrCreateSaturationStage(stage);
                 if (satStageTex != null) {
                     graphics.blit(RenderPipelines.GUI_TEXTURED, satStageTex, iconX - 1, rowY - 1, 0.0f, 0.0f, 11, 11, 11, 11, tint);
@@ -467,17 +460,7 @@ public class HeldItemTooltipHud {
         if (absorbSlots > 0 || hasHealPart) {
             int curX = startX;
             if (absorbSlots > 0) {
-                for (int i = 0; i < absorbSlots; i++) {
-                    int iconX = curX + i * 9;
-                    int pointStart = i * 2;
-                    graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HEART_CONTAINER, iconX, rowY, 9, 9, tint);
-                    if (pointStart + 1 < absorbPoints) {
-                        graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HEART_ABSORBING_FULL, iconX, rowY, 9, 9, tint);
-                    } else if (pointStart < absorbPoints) {
-                        graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HEART_ABSORBING_HALF, iconX, rowY, 9, 9, tint);
-                    }
-                }
-                curX += absorbSlots * 9;
+                curX = drawHeartSlots(graphics, HEART_ABSORBING_FULL, HEART_ABSORBING_HALF, curX, rowY, absorbSlots, absorbPoints, tint);
                 if (!hasHealPart && tooltipAbsorptionDurationTicks > 0) {
                     String absDur = formatDurationSuffix(tooltipAbsorptionDurationTicks).trim();
                     graphics.text(font, absDur, curX + 3, rowY + 1, (alpha << 24) | 0xFFD54F, true);
@@ -492,31 +475,13 @@ public class HeldItemTooltipHud {
 
             if (hasHealPart) {
                 int instantHealSlots = Math.min(10, healSlots);
-                for (int i = 0; i < instantHealSlots; i++) {
-                    int iconX = curX + i * 9;
-                    int pointStart = i * 2;
-                    graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HEART_CONTAINER, iconX, rowY, 9, 9, tint);
-                    if (pointStart + 1 < healPoints) {
-                        graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HEART_FULL, iconX, rowY, 9, 9, tint);
-                    } else if (pointStart < healPoints) {
-                        graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HEART_HALF, iconX, rowY, 9, 9, tint);
-                    }
-                }
-                curX += instantHealSlots * 9;
+                curX = drawHeartSlots(graphics, HEART_FULL, HEART_HALF, curX, rowY, instantHealSlots, healPoints, tint);
 
                 if (healPerSec > 0.0f) {
-                    if (instantHealSlots > 0) {
-                        curX += 2;
-                        graphics.text(font, "+", curX, rowY + 1, (alpha << 24) | 0x55FF55, true);
-                        curX += font.width("+") + 2;
-                    }
-                    graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HEART_CONTAINER, curX, rowY, 9, 9, tint);
-                    graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HEART_FULL, curX, rowY, 9, 9, tint);
-                    curX += 9;
                     String rateText = ((absorbSlots > 0 || instantHealSlots > 0) ? "" : "+")
                             + formatRate(healPerSec) + "/sec"
                             + formatDurationSuffix(tooltipHealDurationTicks);
-                    graphics.text(font, rateText, curX + 3, rowY + 1, (alpha << 24) | 0x55FF55, true);
+                    drawRateHeart(graphics, font, curX, rowY, instantHealSlots > 0, HEART_FULL, 0x55FF55, 0x55FF55, rateText, alpha, tint);
                 }
             }
             rowY += 11;
@@ -529,8 +494,8 @@ public class HeldItemTooltipHud {
             int curX = startX;
             int instantDmgSlots = Math.min(10, damageSlots);
             if (instantDmgSlots > 0) {
-                Identifier dmgFull = getOrCreateColoredHeart(false, 0xFFA9656A);
-                Identifier dmgHalf = getOrCreateColoredHeart(true, 0xFFA9656A);
+                Identifier dmgFull = getOrCreateDamageHeart(false);
+                Identifier dmgHalf = getOrCreateDamageHeart(true);
                 for (int i = 0; i < instantDmgSlots; i++) {
                     int iconX = curX + i * 9;
                     int pointStart = i * 2;
@@ -550,73 +515,55 @@ public class HeldItemTooltipHud {
 
             if (damagePerSec > 0.0f) {
                 boolean isWither = (damageDotRgb & 0xFFFFFF) == 0x3E3535;
-                if (instantDmgSlots > 0) {
-                    curX += 2;
-                    int plusRgb = isWither ? 0xA89999 : 0xA3C938;
-                    graphics.text(font, "+", curX, rowY + 1, (alpha << 24) | plusRgb, true);
-                    curX += font.width("+") + 2;
-                }
-                graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HEART_CONTAINER, curX, rowY, 9, 9, tint);
-                graphics.blitSprite(RenderPipelines.GUI_TEXTURED, isWither ? HEART_WITHERED_FULL : HEART_POISONED_FULL, curX, rowY, 9, 9, tint);
-                curX += 9;
-                int textRgb = isWither ? 0xA89999 : 0xA3C938;
+                int rgb = isWither ? 0xA89999 : 0xA3C938;
                 String dmgText = "-" + formatRate(damagePerSec) + "/sec" + formatDurationSuffix(tooltipDamageDurationTicks);
-                graphics.text(font, dmgText, curX + 3, rowY + 1, (alpha << 24) | textRgb, true);
+                drawRateHeart(graphics, font, curX, rowY, instantDmgSlots > 0, isWither ? HEART_WITHERED_FULL : HEART_POISONED_FULL, rgb, rgb, dmgText, alpha, tint);
             }
         }
     }
 
-    private static Identifier getOrCreateColoredHeart(boolean half, int targetRgb) {
-        String key = "tooltip_heart_" + Integer.toHexString(targetRgb & 0xFFFFFF) + "_" + (half ? "half" : "full");
-        Identifier existing = COLORED_HEART_CACHE.get(key);
-        if (existing != null) return existing;
-        try {
-            Minecraft mc = Minecraft.getInstance();
-            Identifier sourcePng = Identifier.fromNamespaceAndPath(
-                    "lock-hud",
-                    half ? "textures/gui/sprites/hud/heart/layer_half.png" : "textures/gui/sprites/hud/heart/layer_full.png"
-            );
-            var resOpt = mc.getResourceManager().getResource(sourcePng);
-            if (resOpt.isEmpty()) return null;
-            NativeImage img;
-            try (InputStream in = resOpt.get().open()) {
-                img = NativeImage.read(in);
-            }
-            float tr = ((targetRgb >>> 16) & 0xFF) / 255.0f;
-            float tg = ((targetRgb >>> 8) & 0xFF) / 255.0f;
-            float tb = (targetRgb & 0xFF) / 255.0f;
-            for (int py = 0; py < img.getHeight(); py++) {
-                for (int px = 0; px < img.getWidth(); px++) {
-                    int argb = img.getPixel(px, py);
-                    int a = (argb >>> 24) & 0xFF;
-                    if (a == 0) continue;
-                    int r = (argb >>> 16) & 0xFF;
-                    int g = (argb >>> 8) & 0xFF;
-                    int b = argb & 0xFF;
-                    boolean isOutline = (r < 40 && g < 40 && b < 40);
-                    boolean isShinePixel = (g > 140 && b > 140);
-                    if (isShinePixel) {
-                        int shineRgb = (targetRgb & 0xFFFFFF) == 0x5C5656 ? 0x00BEB8B8 : 0x00FFFFFF;
-                        img.setPixel(px, py, (a << 24) | shineRgb);
-                    } else if (!isOutline) {
-                        float lum = Mth.clamp(r / 255.0f, 0.25f, 1.0f);
-                        int nr = Mth.clamp(Math.round(tr * lum * 255.0f), 0, 255);
-                        int ng = Mth.clamp(Math.round(tg * lum * 255.0f), 0, 255);
-                        int nb = Mth.clamp(Math.round(tb * lum * 255.0f), 0, 255);
-                        img.setPixel(px, py, (a << 24) | (nr << 16) | (ng << 8) | nb);
-                    }
-                }
-            }
-            Identifier dynId = Identifier.fromNamespaceAndPath("lock-hud", "dynamic/" + key);
-            mc.getTextureManager().register(
-                    dynId,
-                    new DynamicTexture(() -> key, img)
-            );
-            COLORED_HEART_CACHE.put(key, dynId);
-            return dynId;
-        } catch (Exception e) {
-            return null;
+    private static void drawRateHeart(
+            GuiGraphicsExtractor graphics,
+            Font font,
+            int curX,
+            int rowY,
+            boolean showPlus,
+            Identifier heartSprite,
+            int plusRgb,
+            int textRgb,
+            String rateText,
+            int alpha,
+            int tint
+    ) {
+        if (showPlus) {
+            curX += 2;
+            graphics.text(font, "+", curX, rowY + 1, (alpha << 24) | plusRgb, true);
+            curX += font.width("+") + 2;
         }
+        graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HEART_CONTAINER, curX, rowY, 9, 9, tint);
+        graphics.blitSprite(RenderPipelines.GUI_TEXTURED, heartSprite, curX, rowY, 9, 9, tint);
+        graphics.text(font, rateText, curX + 12, rowY + 1, (alpha << 24) | textRgb, true);
+    }
+
+    private static int drawHeartSlots(
+            GuiGraphicsExtractor graphics,
+            Identifier fullSprite,
+            Identifier halfSprite,
+            int curX,
+            int rowY,
+            int slots,
+            int points,
+            int tint
+    ) {
+        for (int i = 0; i < slots; i++) {
+            CustomHungerHud.drawIconSlot(graphics, HEART_CONTAINER, fullSprite, halfSprite, curX + i * 9, rowY, i * 2, points, tint);
+        }
+        return curX + slots * 9;
+    }
+
+    private static Identifier getOrCreateDamageHeart(boolean half) {
+        Identifier spriteId = Identifier.fromNamespaceAndPath("lock-hud", half ? "hud/heart/layer_half" : "hud/heart/layer_full");
+        return CustomHealthHud.getOrCreateRecoloredHeart(spriteId, 0xFFA9656A, 0x00FFFFFF);
     }
 
     private static Identifier getOrCreateSaturationStage(int stage) {
@@ -664,7 +611,7 @@ public class HeldItemTooltipHud {
         }
     }
 
-    static void drawCard(GuiGraphicsExtractor graphics, int x, int y, int w, int h, float alphaRatio, int borderRgb) {
+    public static void drawCard(GuiGraphicsExtractor graphics, int x, int y, int w, int h, float alphaRatio, int borderRgb) {
         int bgAlpha = Math.max(15, Math.round(0xB8 * alphaRatio));
         int borderAlpha = Math.max(20, Math.round(0xCC * alphaRatio));
         int bg = (bgAlpha << 24) | 0x101218;
@@ -672,10 +619,7 @@ public class HeldItemTooltipHud {
         graphics.fill(x + 1, y, x + w - 1, y + h, bg);
         graphics.fill(x, y + 1, x + 1, y + h - 1, bg);
         graphics.fill(x + w - 1, y + 1, x + w, y + h - 1, bg);
-        graphics.fill(x + 1, y, x + w - 1, y + 1, border);
-        graphics.fill(x + 1, y + h - 1, x + w - 1, y + h, border);
-        graphics.fill(x, y + 1, x + 1, y + h - 1, border);
-        graphics.fill(x + w - 1, y + 1, x + w, y + h - 1, border);
+        TargetInfoHud.drawChamferedBorder(graphics, x, y, w, h, border, border);
     }
     private static void reset() {
         lastSelectedSlot = -1;

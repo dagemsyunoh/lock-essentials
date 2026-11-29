@@ -1,7 +1,6 @@
 package com.lockjinns.client.hud;
 
 import com.lockjinns.client.config.HudConfig;
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.player.LocalPlayer;
@@ -23,7 +22,6 @@ import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicReference;
 
 public class CustomArmorHud {
     private static final Identifier VANILLA_ARMOR_EMPTY = Identifier.withDefaultNamespace("hud/armor_empty");
@@ -45,7 +43,7 @@ public class CustomArmorHud {
     // Dynamic cache mapping any item/asset key -> resolved sprite prefix in hud/armor/
     private static final Map<String, String> RESOLVED_MATERIAL_CACHE = new HashMap<>();
 
-    public static void render(GuiGraphicsExtractor graphics, DeltaTracker tickCounter) {
+    public static void render(GuiGraphicsExtractor graphics) {
         HudConfig cfg = HudConfig.INSTANCE;
         if (!cfg.armorEnabled) return;
 
@@ -89,7 +87,6 @@ public class CustomArmorHud {
             String chestMaterial = resolveMaterialName(chestStack);
 
             ItemStack headStack = player.getItemBySlot(EquipmentSlot.HEAD);
-            int headArmor = getSlotArmor(headStack, EquipmentSlot.HEAD);
             String headMaterial = resolveMaterialName(headStack);
 
             for (int n = 0; n < 10; ++n) {
@@ -178,7 +175,7 @@ public class CustomArmorHud {
         if (tierPoints == 0) tierPoints = 20;
 
         int iconCount = (hideEmpty && multiplier == 1)
-                ? Math.min(10, Math.max(1, (int) Math.ceil(toughness / 2.0)))
+                ? Math.clamp((int) Math.ceil(toughness / 2.0), 1, 10)
                 : 10;
 
         for (int i = 0; i < iconCount; i++) {
@@ -214,7 +211,7 @@ public class CustomArmorHud {
         int absorption = Mth.ceil(player.getAbsorptionAmount());
         int totalHearts = Mth.ceil((maxHealth + absorption) / 2.0f);
         int heartRows = Math.max(1, Mth.ceil(totalHearts / 10.0f));
-        if (heartRows <= 1) return 0;
+        if (heartRows == 1) return 0;
         int rowHeight = Math.max(10 - (heartRows - 2), 3);
         return (heartRows - 1) * rowHeight;
     }
@@ -273,7 +270,6 @@ public class CustomArmorHud {
         if (!body.isEmpty()) {
             int val = getSlotArmor(body, EquipmentSlot.BODY);
             if (Math.max(val, bestArmor) == val) {
-                bestArmor = val;
                 bestMat = resolveMaterialName(body);
             }
         }
@@ -308,16 +304,16 @@ public class CustomArmorHud {
         String assetStr = (equippable != null && equippable.assetId().isPresent())
                 ? equippable.assetId().get().toString()
                 : "";
-        String cacheKey = itemId.toString() + "|" + assetStr;
+        String cacheKey = itemId + "|" + assetStr;
         String cached = RESOLVED_MATERIAL_CACHE.get(cacheKey);
         if (cached != null) return cached;
-        Set candidates = new LinkedHashSet<>();
+        Set<String> candidates = new LinkedHashSet<>();
         // 1. Extract candidates from Equippable assetId safely using split (never throws StringIndexOutOfBoundsException)
         if (!assetStr.isEmpty()) {
             String cleanAsset = assetStr.replace("[", " ").replace("]", " ").trim();
             String[] parts = cleanAsset.split("[:/\\s]+");
-            for (int i = 0; i < parts.length; i++) {
-                String token = parts[i].trim();
+            for (String part : parts) {
+                String token = part.trim();
                 if (!token.isEmpty() && !token.equals("minecraft") && !token.equals("resourcekey")) {
                     addNormalizedCandidates(candidates, token);
                 }
@@ -327,8 +323,7 @@ public class CustomArmorHud {
         addNormalizedCandidates(candidates, itemId.getPath());
         // 3. Match the first candidate that has a "_armor_full.png" sprite in textures/gui/sprites/hud/armor/
         var resourceManager = Minecraft.getInstance().getResourceManager();
-        for (Object candidateObj : candidates) {
-            String candidate = (String) candidateObj;
+        for (String candidate : candidates) {
             Identifier testId = Identifier.fromNamespaceAndPath(
                     "lock-hud",
                     "textures/gui/sprites/hud/armor/" + candidate + "_armor_full.png"

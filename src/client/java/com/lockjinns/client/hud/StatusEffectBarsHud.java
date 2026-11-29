@@ -1,7 +1,6 @@
 package com.lockjinns.client.hud;
 
 import com.lockjinns.client.config.HudConfig;
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -25,25 +24,7 @@ public class StatusEffectBarsHud {
     private static final Identifier EFFECT_BG_REGULAR = Identifier.withDefaultNamespace("hud/effect_background");
     private static final Map<Holder<MobEffect>, Integer> MAX_DURATIONS = new HashMap<>();
 
-    // Shared layout state so PaperdollHud can center horizontally beneath active effects
-    private static boolean hasRenderedThisFrame = false;
-    private static int lastCenterX = 0;
-    private static int lastBottomY = 0;
-
-    public static boolean isRenderingEffects() {
-        return hasRenderedThisFrame;
-    }
-
-    public static int getLastCenterX() {
-        return lastCenterX;
-    }
-
-    public static int getLastBottomY() {
-        return lastBottomY;
-    }
-
-    public static void render(GuiGraphicsExtractor graphics, DeltaTracker tickCounter) {
-        hasRenderedThisFrame = false;
+    public static void render(GuiGraphicsExtractor graphics) {
 
         HudConfig cfg = HudConfig.INSTANCE;
         if (!cfg.effectsEnabled) {
@@ -106,19 +87,18 @@ public class StatusEffectBarsHud {
         for (int i = 0; i < visible.size(); i++) {
             MobEffectInstance inst = visible.get(i);
             int x = startX + i * (boxSize + spacing);
-            int y = startY;
 
             Identifier bg = inst.isAmbient() ? EFFECT_BG_AMBIENT : EFFECT_BG_REGULAR;
-            graphics.blitSprite(RenderPipelines.GUI_TEXTURED, bg, x, y, boxSize, boxSize);
+            graphics.blitSprite(RenderPipelines.GUI_TEXTURED, bg, x, startY, boxSize, boxSize);
 
             Identifier iconSprite = Hud.getMobEffectSprite(inst.getEffect());
-            graphics.blitSprite(RenderPipelines.GUI_TEXTURED, iconSprite, x + iconPad, y + iconPad, iconSize, iconSize);
+            graphics.blitSprite(RenderPipelines.GUI_TEXTURED, iconSprite, x + iconPad, startY + iconPad, iconSize, iconSize);
 
             if (showBar) {
                 int barPad = Math.max(1, Math.round(2 * scale));
                 int barHeight = Math.max(1, Math.round(2 * scale));
                 int barX = x + barPad;
-                int barY = y + boxSize - barPad - barHeight;
+                int barY = startY + boxSize - barPad - barHeight;
                 int fullBarWidth = Math.max(2, boxSize - barPad * 2);
 
                 graphics.fill(barX, barY, barX + fullBarWidth, barY + barHeight, 0xCC000000);
@@ -137,13 +117,9 @@ public class StatusEffectBarsHud {
             if (showText) {
                 String label = inst.isInfiniteDuration() ? "∞" : formatTicks(inst.getDuration());
                 int textWidth = font.width(label);
-                graphics.text(font, label, x + (boxSize - textWidth) / 2, y + boxSize + 1, 0xFFEEEEEE, true);
+                graphics.text(font, label, x + (boxSize - textWidth) / 2, startY + boxSize + 1, 0xFFEEEEEE, true);
             }
         }
-
-        hasRenderedThisFrame = true;
-        lastCenterX = startX + (totalWidth / 2);
-        lastBottomY = startY + totalHeight;
     }
 
     private static String formatTicks(int ticks) {

@@ -39,7 +39,7 @@ public class CustomMountHealthHud {
         }
 
         if (cfg.mountHealthNumericText) {
-            int rowCount = cfg.mountHealthSingleRowStack ? 1 : Math.min(3, Math.max(1, Mth.ceil(maxHp / 20.0f)));
+            int rowCount = cfg.mountHealthSingleRowStack ? 1 : Math.clamp(Mth.ceil(maxHp / 20.0f), 1, 3);
             int topRowY = baseY - (rowCount - 1) * 10;
 
             NumberRenderer.drawTinyFraction(
@@ -63,10 +63,10 @@ public class CustomMountHealthHud {
         if (mount == null || !mount.showVehicleHealth()) return 0;
         int maxHp = Math.max(2, Mth.ceil(mount.getMaxHealth()));
         if (!cfg.mountHealthEnabled) {
-            int rows = Math.min(3, Math.max(1, Mth.ceil(maxHp / 20.0f)));
+            int rows = Math.clamp(Mth.ceil(maxHp / 20.0f), 1, 3);
             return rows * 10;
         }
-        int rows = cfg.mountHealthSingleRowStack ? 1 : Math.min(3, Math.max(1, Mth.ceil(maxHp / 20.0f)));
+        int rows = cfg.mountHealthSingleRowStack ? 1 : Math.clamp(Mth.ceil(maxHp / 20.0f), 1, 3);
         return rows * 10 + (cfg.mountHealthNumericText ? 7 : 0);
     }
 

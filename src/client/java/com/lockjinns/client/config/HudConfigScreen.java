@@ -16,6 +16,7 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.Mth;
+import org.jspecify.annotations.NonNull;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -32,7 +33,6 @@ public class HudConfigScreen extends Screen {
     private final Screen parent;
     private final String initialSnapshotJson;
     private final InputConstants.Key initialKeybind;
-    private EditBox searchBox;
     private ConfigListWidget list;
     private final ArrayList groups = new ArrayList();
     private String searchQuery = "";
@@ -53,14 +53,14 @@ public class HudConfigScreen extends Screen {
         buildGroups();
 
         int searchWidth = Math.min(320, this.width - 40);
-        this.searchBox = new EditBox(this.font, (this.width - searchWidth) / 2, 22, searchWidth, 18, Component.literal("Search settings..."));
-        this.searchBox.setHint(Component.literal("Search settings...").withStyle(ChatFormatting.DARK_GRAY));
-        this.searchBox.setValue(this.searchQuery);
-        this.searchBox.setResponder(query -> {
+        EditBox searchBox = new EditBox(this.font, (this.width - searchWidth) / 2, 22, searchWidth, 18, Component.literal("Search settings..."));
+        searchBox.setHint(Component.literal("Search settings...").withStyle(ChatFormatting.DARK_GRAY));
+        searchBox.setValue(this.searchQuery);
+        searchBox.setResponder(query -> {
             this.searchQuery = query;
             this.rebuildList();
         });
-        this.addRenderableWidget(this.searchBox);
+        this.addRenderableWidget(searchBox);
 
         this.list = this.addRenderableWidget(new ConfigListWidget(this.minecraft, this.width, this.height - 80, 46, 26));
         this.rebuildList();
@@ -71,15 +71,15 @@ public class HudConfigScreen extends Screen {
         int startBtnX = (this.width - totalW) / 2;
         int btnY = this.height - 26;
 
-        this.addRenderableWidget(Button.builder(CommonComponents.GUI_CANCEL, button -> this.cancelAndClose())
+        this.addRenderableWidget(Button.builder(CommonComponents.GUI_CANCEL, _ -> this.cancelAndClose())
                 .bounds(startBtnX, btnY, btnW, 20)
                 .build());
 
-        this.addRenderableWidget(Button.builder(Component.literal("Reset All").withStyle(ChatFormatting.YELLOW), button -> this.resetAllToDefaults())
+        this.addRenderableWidget(Button.builder(Component.literal("Reset All").withStyle(ChatFormatting.YELLOW), _ -> this.resetAllToDefaults())
                 .bounds(startBtnX + btnW + gap, btnY, btnW, 20)
                 .build());
 
-        this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, button -> this.saveAndClose())
+        this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, _ -> this.saveAndClose())
                 .bounds(startBtnX + (btnW + gap) * 2, btnY, btnW, 20)
                 .build());
     }
@@ -95,13 +95,9 @@ public class HudConfigScreen extends Screen {
         if (LockSHUDClient.openConfigKey != null) {
             LockSHUDClient.openConfigKey.setKey(this.initialKeybind);
             KeyMapping.resetMapping();
-            if (this.minecraft != null) {
-                this.minecraft.options.save();
-            }
+            this.minecraft.options.save();
         }
-        if (this.minecraft != null) {
-            this.minecraft.gui.setScreen(this.parent);
-        }
+        this.minecraft.gui.setScreen(this.parent);
     }
 
     private void resetAllToDefaults() {
@@ -109,9 +105,7 @@ public class HudConfigScreen extends Screen {
         if (LockSHUDClient.openConfigKey != null) {
             LockSHUDClient.openConfigKey.setKey(LockSHUDClient.openConfigKey.getDefaultKey());
             KeyMapping.resetMapping();
-            if (this.minecraft != null) {
-                this.minecraft.options.save();
-            }
+            this.minecraft.options.save();
         }
         this.buildGroups();
         this.rebuildList();
@@ -175,8 +169,8 @@ public class HudConfigScreen extends Screen {
         ConfigGroup paperdoll = new ConfigGroup("Bedrock Paperdoll");
         paperdoll.add(toggle("Paperdoll", "Renders mini 3D player model on the HUD", () -> cfg.paperdollEnabled, v -> cfg.paperdollEnabled = v, () -> DEFAULTS.paperdollEnabled));
         paperdoll.add(toggle("Actions Only", "Show only while sprinting, sneaking, swimming, or gliding", () -> cfg.paperdollOnAction, v -> cfg.paperdollOnAction = v, () -> DEFAULTS.paperdollOnAction));
-        paperdoll.add(scaleSlider("Size Scale", "Scales the paperdoll HUD from 50% to 200%", 50, 200, "%", () -> cfg.paperdollScale, v -> cfg.paperdollScale = v, () -> DEFAULTS.paperdollScale));
-        paperdoll.add(anchor("Position Anchor", "Screen corner or edge anchor for the paperdoll HUD", () -> cfg.paperdollAnchor, v -> cfg.paperdollAnchor = v, () -> DEFAULTS.paperdollAnchor));
+        paperdoll.add(scaleSlider("Size Scale", "Scales the paperdoll HUD from 50% to 200%", 50, 200, () -> cfg.paperdollScale, v -> cfg.paperdollScale = v, () -> DEFAULTS.paperdollScale));
+        paperdoll.add(anchor("Screen corner or edge anchor for the paperdoll HUD", () -> cfg.paperdollAnchor, v -> cfg.paperdollAnchor = v, () -> DEFAULTS.paperdollAnchor));
         paperdoll.add(offset("X Offset", "Horizontal pixel offset from anchor", () -> cfg.paperdollOffsetX, v -> cfg.paperdollOffsetX = v, () -> DEFAULTS.paperdollOffsetX));
         paperdoll.add(offset("Y Offset", "Vertical pixel offset from anchor", () -> cfg.paperdollOffsetY, v -> cfg.paperdollOffsetY = v, () -> DEFAULTS.paperdollOffsetY));
         this.groups.add(paperdoll);
@@ -184,18 +178,18 @@ public class HudConfigScreen extends Screen {
         // 7. Equipment & Durability
         ConfigGroup durability = new ConfigGroup("Equipment & Durability");
         durability.add(toggle("Equipment & Durability HUD", "Shows equipped armor, held tools, totems, and ammo", () -> cfg.durabilityEnabled, v -> cfg.durabilityEnabled = v, () -> DEFAULTS.durabilityEnabled));
-        durability.add(durabilityMode("Display Mode", "Switch between Icon Only, Percentage, or Current/Max Durability", () -> cfg.durabilityDisplayMode, v -> cfg.durabilityDisplayMode = v, () -> DEFAULTS.durabilityDisplayMode));
+        durability.add(enumCycle("Display Mode", "Switch between Icon Only, Percentage, or Current/Max Durability", DurabilityDisplayMode.values(), DurabilityDisplayMode::getDisplayName, () -> cfg.durabilityDisplayMode, v -> cfg.durabilityDisplayMode = v, () -> DEFAULTS.durabilityDisplayMode));
         durability.add(toggle("Color-Coded Status", "Colors durability text green, yellow, or red by condition", () -> cfg.durabilityColorCoded, v -> cfg.durabilityColorCoded = v, () -> DEFAULTS.durabilityColorCoded));
         durability.add(toggle("Low Durability Warning", "Alerts you when equipped armor or held tools drop below threshold", () -> cfg.durabilityWarningEnabled, v -> cfg.durabilityWarningEnabled = v, () -> DEFAULTS.durabilityWarningEnabled));
-        durability.add(scaleSlider("Warning Threshold", "Durability percentage that triggers the first low-durability alert", 5, 50, "%", () -> cfg.durabilityWarningThreshold, v -> {
+        durability.add(scaleSlider("Warning Threshold", "Durability percentage that triggers the first low-durability alert", 5, 50, () -> cfg.durabilityWarningThreshold, v -> {
             cfg.durabilityWarningThreshold = v;
             if (cfg.durabilityWarningRepeatStep > v) {
                 cfg.durabilityWarningRepeatStep = v;
             }
         }, () -> DEFAULTS.durabilityWarningThreshold));
-        durability.add(dynamicMaxScaleSlider("Warn Again Every", "Repeats low-durability alert after each percentage spent (max = Warning Threshold)", 1, () -> Math.max(1, cfg.durabilityWarningThreshold), "%", () -> cfg.durabilityWarningRepeatStep, v -> cfg.durabilityWarningRepeatStep = v, () -> DEFAULTS.durabilityWarningRepeatStep));
-        durability.add(scaleSlider("Size Scale", "Scales equipment & durability HUD from 50% to 200%", 50, 200, "%", () -> cfg.durabilityScale, v -> cfg.durabilityScale = v, () -> DEFAULTS.durabilityScale));
-        durability.add(anchor("Position Anchor", "Screen corner or edge anchor for equipment & durability HUD", () -> cfg.durabilityAnchor, v -> cfg.durabilityAnchor = v, () -> DEFAULTS.durabilityAnchor));
+        durability.add(new IntSliderEntry("Warn Again Every", "Repeats low-durability alert after each percentage spent (max = Warning Threshold)", 1, () -> Math.max(1, cfg.durabilityWarningThreshold), "%", () -> cfg.durabilityWarningRepeatStep, v -> cfg.durabilityWarningRepeatStep = v, () -> DEFAULTS.durabilityWarningRepeatStep));
+        durability.add(scaleSlider("Size Scale", "Scales equipment & durability HUD from 50% to 200%", 50, 200, () -> cfg.durabilityScale, v -> cfg.durabilityScale = v, () -> DEFAULTS.durabilityScale));
+        durability.add(anchor("Screen corner or edge anchor for equipment & durability HUD", () -> cfg.durabilityAnchor, v -> cfg.durabilityAnchor = v, () -> DEFAULTS.durabilityAnchor));
         durability.add(offset("X Offset", "Horizontal pixel offset from anchor", () -> cfg.durabilityOffsetX, v -> cfg.durabilityOffsetX = v, () -> DEFAULTS.durabilityOffsetX));
         durability.add(offset("Y Offset", "Vertical pixel offset from anchor", () -> cfg.durabilityOffsetY, v -> cfg.durabilityOffsetY = v, () -> DEFAULTS.durabilityOffsetY));
         this.groups.add(durability);
@@ -203,7 +197,7 @@ public class HudConfigScreen extends Screen {
         // 8. Held Item Tooltip
         ConfigGroup heldTooltip = new ConfigGroup("Held Item Tooltip");
         heldTooltip.add(toggle("Held Item Tooltip", "Briefly displays item details when switching hotbar items", () -> cfg.heldItemTooltipEnabled, v -> cfg.heldItemTooltipEnabled = v, () -> DEFAULTS.heldItemTooltipEnabled));
-        heldTooltip.add(scaleSlider("Size Scale", "Scales the held-item tooltip from 50% to 200%", 50, 200, "%", () -> cfg.heldItemTooltipScale, v -> cfg.heldItemTooltipScale = v, () -> DEFAULTS.heldItemTooltipScale));
+        heldTooltip.add(scaleSlider("Size Scale", "Scales the held-item tooltip from 50% to 200%", 50, 200, () -> cfg.heldItemTooltipScale, v -> cfg.heldItemTooltipScale = v, () -> DEFAULTS.heldItemTooltipScale));
         heldTooltip.add(offset("X Offset", "Horizontal pixel offset for the held-item tooltip", () -> cfg.heldItemTooltipOffsetX, v -> cfg.heldItemTooltipOffsetX = v, () -> DEFAULTS.heldItemTooltipOffsetX));
         heldTooltip.add(offset("Y Offset", "Vertical pixel offset for the held-item tooltip", () -> cfg.heldItemTooltipOffsetY, v -> cfg.heldItemTooltipOffsetY = v, () -> DEFAULTS.heldItemTooltipOffsetY));
         this.groups.add(heldTooltip);
@@ -211,9 +205,9 @@ public class HudConfigScreen extends Screen {
         // 9. Status Effects
         ConfigGroup effects = new ConfigGroup("Status Effects");
         effects.add(toggle("Status Effects", "Renders active status effects with timer bars", () -> cfg.effectsEnabled, v -> cfg.effectsEnabled = v, () -> DEFAULTS.effectsEnabled));
-        effects.add(timerMode("Timer Display", "Switch between shrinking Bar, MM:SS Timer text, or Both", () -> cfg.effectsTimerMode, v -> cfg.effectsTimerMode = v, () -> DEFAULTS.effectsTimerMode));
-        effects.add(scaleSlider("Size Scale", "Scales status effect boxes from 50% to 200%", 50, 200, "%", () -> cfg.effectsScale, v -> cfg.effectsScale = v, () -> DEFAULTS.effectsScale));
-        effects.add(anchor("Position Anchor", "Screen corner or edge anchor for status effects", () -> cfg.effectsAnchor, v -> cfg.effectsAnchor = v, () -> DEFAULTS.effectsAnchor));
+        effects.add(enumCycle("Timer Display", "Switch between shrinking Bar, MM:SS Timer text, or Both", EffectTimerMode.values(), EffectTimerMode::getDisplayName, () -> cfg.effectsTimerMode, v -> cfg.effectsTimerMode = v, () -> DEFAULTS.effectsTimerMode));
+        effects.add(scaleSlider("Size Scale", "Scales status effect boxes from 50% to 200%", 50, 200, () -> cfg.effectsScale, v -> cfg.effectsScale = v, () -> DEFAULTS.effectsScale));
+        effects.add(anchor("Screen corner or edge anchor for status effects", () -> cfg.effectsAnchor, v -> cfg.effectsAnchor = v, () -> DEFAULTS.effectsAnchor));
         effects.add(offset("X Offset", "Horizontal pixel offset from anchor", () -> cfg.effectsOffsetX, v -> cfg.effectsOffsetX = v, () -> DEFAULTS.effectsOffsetX));
         effects.add(offset("Y Offset", "Vertical pixel offset from anchor", () -> cfg.effectsOffsetY, v -> cfg.effectsOffsetY = v, () -> DEFAULTS.effectsOffsetY));
         this.groups.add(effects);
@@ -222,8 +216,8 @@ public class HudConfigScreen extends Screen {
         ConfigGroup pickup = new ConfigGroup("Item Pickup Notifier");
         pickup.add(toggle("Pickup Notifier", "Displays a feed of recently collected items", () -> cfg.pickupEnabled, v -> cfg.pickupEnabled = v, () -> DEFAULTS.pickupEnabled));
         pickup.add(toggle("Stack Duplicate Pickups", "Combines repeated pickups of the same item into one row", () -> cfg.pickupStackDuplicates, v -> cfg.pickupStackDuplicates = v, () -> DEFAULTS.pickupStackDuplicates));
-        pickup.add(scaleSlider("Size Scale", "Scales pickup notifications from 50% to 200%", 50, 200, "%", () -> cfg.pickupScale, v -> cfg.pickupScale = v, () -> DEFAULTS.pickupScale));
-        pickup.add(anchor("Position Anchor", "Screen corner or edge anchor for pickup notifications", () -> cfg.pickupAnchor, v -> cfg.pickupAnchor = v, () -> DEFAULTS.pickupAnchor));
+        pickup.add(scaleSlider("Size Scale", "Scales pickup notifications from 50% to 200%", 50, 200, () -> cfg.pickupScale, v -> cfg.pickupScale = v, () -> DEFAULTS.pickupScale));
+        pickup.add(anchor("Screen corner or edge anchor for pickup notifications", () -> cfg.pickupAnchor, v -> cfg.pickupAnchor = v, () -> DEFAULTS.pickupAnchor));
         pickup.add(offset("X Offset", "Horizontal pixel offset from anchor", () -> cfg.pickupOffsetX, v -> cfg.pickupOffsetX = v, () -> DEFAULTS.pickupOffsetX));
         pickup.add(offset("Y Offset", "Vertical pixel offset from anchor", () -> cfg.pickupOffsetY, v -> cfg.pickupOffsetY = v, () -> DEFAULTS.pickupOffsetY));
         this.groups.add(pickup);
@@ -240,8 +234,8 @@ public class HudConfigScreen extends Screen {
         worldInfo.add(modeSwitch("No-Clock Fallback", "Display when in dimensions without a day/night cycle", "Dimension", "--:--", () -> cfg.infoShowDimensionWithoutClock, v -> cfg.infoShowDimensionWithoutClock = v, () -> DEFAULTS.infoShowDimensionWithoutClock));
         worldInfo.add(toggle("Show Icons", "Shows map, compass, and clock item icons beside each row", () -> cfg.infoShowIcons, v -> cfg.infoShowIcons = v, () -> DEFAULTS.infoShowIcons));
         worldInfo.add(toggle("Require Items", "Requires carrying a Map, Compass, or Clock to reveal each row", () -> cfg.infoRequireItems, v -> cfg.infoRequireItems = v, () -> DEFAULTS.infoRequireItems));
-        worldInfo.add(scaleSlider("Size Scale", "Scales the world info panel from 50% to 200%", 50, 200, "%", () -> cfg.infoPanelScale, v -> cfg.infoPanelScale = v, () -> DEFAULTS.infoPanelScale));
-        worldInfo.add(anchor("Position Anchor", "Screen corner or edge anchor for world info panel", () -> cfg.infoPanelAnchor, v -> cfg.infoPanelAnchor = v, () -> DEFAULTS.infoPanelAnchor));
+        worldInfo.add(scaleSlider("Size Scale", "Scales the world info panel from 50% to 200%", 50, 200, () -> cfg.infoPanelScale, v -> cfg.infoPanelScale = v, () -> DEFAULTS.infoPanelScale));
+        worldInfo.add(anchor("Screen corner or edge anchor for world info panel", () -> cfg.infoPanelAnchor, v -> cfg.infoPanelAnchor = v, () -> DEFAULTS.infoPanelAnchor));
         worldInfo.add(offset("X Offset", "Horizontal pixel offset from anchor (drag or type)", () -> cfg.infoPanelOffsetX, v -> cfg.infoPanelOffsetX = v, () -> DEFAULTS.infoPanelOffsetX));
         worldInfo.add(offset("Y Offset", "Vertical pixel offset from anchor (drag or type)", () -> cfg.infoPanelOffsetY, v -> cfg.infoPanelOffsetY = v, () -> DEFAULTS.infoPanelOffsetY));
         this.groups.add(worldInfo);
@@ -255,19 +249,15 @@ public class HudConfigScreen extends Screen {
                 "Entity Portrait Calibration",
                 "Customize scale, position, and head angle for individual adult and baby mobs",
                 "Customize...",
-                () -> {
-                    if (this.minecraft != null) {
-                        this.minecraft.gui.setScreen(new EntityPortraitConfigScreen(this));
-                    }
-                }
+                () -> this.minecraft.gui.setScreen(new EntityPortraitConfigScreen(this))
         ));
         targetInfo.add(modeSwitch("Entity Health Style", "Switch between a segmented Health Bar and single-row Hearts", "Hearts", "Health Bar", () -> cfg.targetEntityUseHearts, v -> cfg.targetEntityUseHearts = v, () -> DEFAULTS.targetEntityUseHearts));
         targetInfo.add(toggle("Hostility Bar Colors", "ON: Color bar by Friendly/Neutral/Hostile | OFF: Color by HP%", () -> cfg.targetHostilityBarColors, v -> cfg.targetHostilityBarColors = v, () -> DEFAULTS.targetHostilityBarColors));
         targetInfo.add(barColorOption("Friendly Bar Color", "Health bar color for passive and tamed mobs", () -> cfg.targetFriendlyBarColor, v -> cfg.targetFriendlyBarColor = v, () -> DEFAULTS.targetFriendlyBarColor));
         targetInfo.add(barColorOption("Neutral Bar Color", "Health bar color for neutral/provokable mobs", () -> cfg.targetNeutralBarColor, v -> cfg.targetNeutralBarColor = v, () -> DEFAULTS.targetNeutralBarColor));
         targetInfo.add(barColorOption("Hostile Bar Color", "Health bar color for hostile and aggroed mobs", () -> cfg.targetHostileBarColor, v -> cfg.targetHostileBarColor = v, () -> DEFAULTS.targetHostileBarColor));
-        targetInfo.add(scaleSlider("Size Scale", "Scales the target info card from 50% to 200%", 50, 200, "%", () -> cfg.targetInfoScale, v -> cfg.targetInfoScale = v, () -> DEFAULTS.targetInfoScale));
-        targetInfo.add(anchor("Position Anchor", "Screen corner or edge anchor for target info", () -> cfg.targetInfoAnchor, v -> cfg.targetInfoAnchor = v, () -> DEFAULTS.targetInfoAnchor));
+        targetInfo.add(scaleSlider("Size Scale", "Scales the target info card from 50% to 200%", 50, 200, () -> cfg.targetInfoScale, v -> cfg.targetInfoScale = v, () -> DEFAULTS.targetInfoScale));
+        targetInfo.add(anchor("Screen corner or edge anchor for target info", () -> cfg.targetInfoAnchor, v -> cfg.targetInfoAnchor = v, () -> DEFAULTS.targetInfoAnchor));
         targetInfo.add(offset("X Offset", "Horizontal pixel offset from anchor", () -> cfg.targetInfoOffsetX, v -> cfg.targetInfoOffsetX = v, () -> DEFAULTS.targetInfoOffsetX));
         targetInfo.add(offset("Y Offset", "Vertical pixel offset from anchor", () -> cfg.targetInfoOffsetY, v -> cfg.targetInfoOffsetY = v, () -> DEFAULTS.targetInfoOffsetY));
         this.groups.add(targetInfo);
@@ -276,8 +266,8 @@ public class HudConfigScreen extends Screen {
         if (this.list == null) return;
         this.list.clearAllEntries();
         String q = this.searchQuery.trim().toLowerCase(Locale.ROOT);
-        for (int g = 0; g < this.groups.size(); g++) {
-            ConfigGroup group = (ConfigGroup) this.groups.get(g);
+        for (Object o : this.groups) {
+            ConfigGroup group = (ConfigGroup) o;
             boolean groupMatches = !q.isEmpty() && group.title.toLowerCase(Locale.ROOT).contains(q);
             ArrayList matchedEntries = new ArrayList();
             for (int i = 0; i < group.entries.size(); i++) {
@@ -288,8 +278,8 @@ public class HudConfigScreen extends Screen {
             }
             if (!matchedEntries.isEmpty()) {
                 this.list.addConfigEntry(new CategoryHeaderEntry(group.title));
-                for (int i = 0; i < matchedEntries.size(); i++) {
-                    this.list.addConfigEntry((ConfigEntry) matchedEntries.get(i));
+                for (Object matchedEntry : matchedEntries) {
+                    this.list.addConfigEntry((ConfigEntry) matchedEntry);
                 }
             }
         }
@@ -349,64 +339,38 @@ public class HudConfigScreen extends Screen {
                 () -> (getter.getAsInt() & 0xFFFFFF) != (defaultGetter.getAsInt() & 0xFFFFFF)
         );
     }
-    private CycleOptionEntry timerMode(String title, String desc, EffectTimerModeSupplier getter, EffectTimerModeConsumer setter, EffectTimerModeSupplier defaultGetter) {
-        EffectTimerMode[] values = EffectTimerMode.values();
+    private <E extends Enum<E>> CycleOptionEntry enumCycle(
+            String title,
+            String desc,
+            E[] values,
+            java.util.function.Function<E, String> labelFn,
+            java.util.function.Supplier<E> getter,
+            java.util.function.Consumer<E> setter,
+            java.util.function.Supplier<E> defaultGetter
+    ) {
         return new CycleOptionEntry(
                 title,
                 desc,
-                () -> getter.get().getDisplayName(),
-                () -> {
-                    EffectTimerMode current = getter.get();
-                    int next = (current.ordinal() + 1) % values.length;
-                    setter.accept(values[next]);
-                },
+                () -> labelFn.apply(getter.get()),
+                () -> setter.accept(values[(getter.get().ordinal() + 1) % values.length]),
                 () -> setter.accept(defaultGetter.get()),
                 () -> getter.get() != defaultGetter.get()
         );
     }
 
-    private CycleOptionEntry durabilityMode(String title, String desc, DurabilityModeSupplier getter, DurabilityModeConsumer setter, DurabilityModeSupplier defaultGetter) {
-        DurabilityDisplayMode[] values = DurabilityDisplayMode.values();
-        return new CycleOptionEntry(
-                title,
-                desc,
-                () -> getter.get().getDisplayName(),
-                () -> {
-                    DurabilityDisplayMode current = getter.get();
-                    int next = (current.ordinal() + 1) % values.length;
-                    setter.accept(values[next]);
-                },
-                () -> setter.accept(defaultGetter.get()),
-                () -> getter.get() != defaultGetter.get()
-        );
+    private CycleOptionEntry anchor(String desc, AnchorSupplier getter, AnchorConsumer setter, AnchorSupplier defaultGetter) {
+        return enumCycle("Position Anchor", desc, HudAnchor.values(), HudAnchor::getDisplayName, getter::get, setter::accept, defaultGetter::get);
     }
-    private CycleOptionEntry anchor(String title, String desc, AnchorSupplier getter, AnchorConsumer setter, AnchorSupplier defaultGetter) {
-        HudAnchor[] values = HudAnchor.values();
-        return new CycleOptionEntry(
-                title,
-                desc,
-                () -> getter.get().getDisplayName(),
-                () -> {
-                    HudAnchor current = getter.get();
-                    int next = (current.ordinal() + 1) % values.length;
-                    setter.accept(values[next]);
-                },
-                () -> setter.accept(defaultGetter.get()),
-                () -> getter.get() != defaultGetter.get()
-        );
-    }
+
     private OffsetEntry offset(String title, String desc, IntSupplier getter, IntConsumer setter, IntSupplier defaultGetter) {
         return new OffsetEntry(title, desc, -300, 300, getter, setter, defaultGetter);
     }
-    private IntSliderEntry scaleSlider(String title, String desc, int min, int max, String suffix, IntSupplier getter, IntConsumer setter, IntSupplier defaultGetter) {
-        return new IntSliderEntry(title, desc, min, () -> max, suffix, getter, setter, defaultGetter);
-    }
 
-    private IntSliderEntry dynamicMaxScaleSlider(String title, String desc, int min, IntSupplier maxSupplier, String suffix, IntSupplier getter, IntConsumer setter, IntSupplier defaultGetter) {
-        return new IntSliderEntry(title, desc, min, maxSupplier, suffix, getter, setter, defaultGetter);
+    private IntSliderEntry scaleSlider(String title, String desc, int min, int max, IntSupplier getter, IntConsumer setter, IntSupplier defaultGetter) {
+        return new IntSliderEntry(title, desc, min, () -> max, "%", getter, setter, defaultGetter);
     }
     @Override
-    public boolean keyPressed(KeyEvent event) {
+    public boolean keyPressed(@NonNull KeyEvent event) {
         if (this.rebindingKey != null) {
             if (event.key() == InputConstants.KEY_ESCAPE) {
                 this.rebindingKey.setKey(InputConstants.UNKNOWN);
@@ -414,9 +378,7 @@ public class HudConfigScreen extends Screen {
                 this.rebindingKey.setKey(InputConstants.getKey(event));
             }
             KeyMapping.resetMapping();
-            if (this.minecraft != null) {
-                this.minecraft.options.save();
-            }
+            this.minecraft.options.save();
             if (this.rebindingButton != null) {
                 this.rebindingButton.setMessage(this.rebindingKey.getTranslatedKeyMessage());
             }
@@ -427,23 +389,19 @@ public class HudConfigScreen extends Screen {
         return super.keyPressed(event);
     }
     @Override
-    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    public void extractRenderState(@NonNull GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         super.extractRenderState(graphics, mouseX, mouseY, partialTick);
         graphics.centeredText(this.font, this.title, this.width / 2, 8, 0xFFFFFFFF);
     }
     private void saveAndClose() {
         HudConfig.save();
-        if (this.minecraft != null) {
-            this.minecraft.gui.setScreen(this.parent);
-        }
+        this.minecraft.gui.setScreen(this.parent);
     }
 
     @Override
     public void onClose() {
         EntityPortraitConfig.save();
-        if (this.minecraft != null) {
-            this.minecraft.gui.setScreen(this.parent);
-        }
+        this.minecraft.gui.setScreen(this.parent);
     }
     @FunctionalInterface
     private interface BooleanConsumer {
@@ -461,24 +419,7 @@ public class HudConfigScreen extends Screen {
     private interface AnchorConsumer {
         void accept(HudAnchor value);
     }
-    @FunctionalInterface
-    private interface DurabilityModeSupplier {
-        DurabilityDisplayMode get();
-    }
-    @FunctionalInterface
-    private interface DurabilityModeConsumer {
-        void accept(DurabilityDisplayMode value);
-    }
 
-    @FunctionalInterface
-    private interface EffectTimerModeSupplier {
-        EffectTimerMode get();
-    }
-
-    @FunctionalInterface
-    private interface EffectTimerModeConsumer {
-        void accept(EffectTimerMode value);
-    }
     // =========================================================================
 // LIST & ENTRY WIDGETS
 // =========================================================================
@@ -538,6 +479,14 @@ public class HudConfigScreen extends Screen {
                 this.hoverStartMs = now;
             }
 
+            double scrollOffset = getScrollOffset(fullWidth, safeWidth, now);
+
+            graphics.enableScissor(x, y + 11, x + safeWidth, y + 23);
+            graphics.text(font, this.description, x - (int) Math.round(scrollOffset), y + 13, 0xFFCBD5E1, false);
+            graphics.disableScissor();
+        }
+
+        private double getScrollOffset(int fullWidth, int safeWidth, long now) {
             int overflow = fullWidth - safeWidth;
             double speedPxPerSec = 28.0;
             double pauseSec = 0.7;
@@ -555,10 +504,29 @@ public class HudConfigScreen extends Screen {
             } else {
                 scrollOffset = overflow - (elapsedSec - (pauseSec * 2.0) - travelSec) * speedPxPerSec;
             }
+            return scrollOffset;
+        }
 
-            graphics.enableScissor(x, y + 11, x + safeWidth, y + 23);
-            graphics.text(font, this.description, x - (int) Math.round(scrollOffset), y + 13, 0xFFCBD5E1, false);
-            graphics.disableScissor();
+        protected int beginRow(GuiGraphicsExtractor graphics, Font font, int controlW, boolean isHovered) {
+            int x = this.getX();
+            int y = this.getY();
+            int width = this.getWidth();
+            if (isHovered) {
+                graphics.fill(x, y, x + width, y + this.getHeight(), 0x22FFFFFF);
+            }
+            drawLeftLabel(graphics, font, x + 6, y + 2, width - controlW - 18, isHovered);
+            return x + width - 22;
+        }
+
+        protected static void renderWidgetAt(net.minecraft.client.gui.components.AbstractWidget widget, int wx, int wy, GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+            widget.setX(wx);
+            widget.setY(wy);
+            widget.extractRenderState(graphics, mouseX, mouseY, partialTick);
+        }
+
+        @Override
+        public @NonNull List narratables() {
+            return children();
         }
     }
     private static class CategoryHeaderEntry extends ConfigEntry {
@@ -566,7 +534,7 @@ public class HudConfigScreen extends Screen {
             super(title, "");
         }
         @Override
-        public void extractContent(GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean isHovered, float partialTick) {
+        public void extractContent(@NonNull GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean isHovered, float partialTick) {
             Font font = Minecraft.getInstance().font;
             int x = this.getX();
             int y = this.getY();
@@ -579,11 +547,7 @@ public class HudConfigScreen extends Screen {
             graphics.centeredText(font, Component.literal(this.title).withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD), centerX, y + 9, 0xFFFFD54F);
         }
         @Override
-        public List children() {
-            return Collections.emptyList();
-        }
-        @Override
-        public List narratables() {
+        public @NonNull List children() {
             return Collections.emptyList();
         }
     }
@@ -603,7 +567,7 @@ public class HudConfigScreen extends Screen {
                 this.setter.accept(next);
                 btn.setMessage(formatToggleLabel(next));
             }).bounds(0, 0, 56, 20).build();
-            this.resetBtn = Button.builder(Component.literal("↺"), btn -> {
+            this.resetBtn = Button.builder(Component.literal("↺"), _ -> {
                 boolean def = this.defaultGetter.getAsBoolean();
                 this.setter.accept(def);
                 this.button.setMessage(formatToggleLabel(def));
@@ -615,32 +579,15 @@ public class HudConfigScreen extends Screen {
                     : Component.literal("OFF").withStyle(ChatFormatting.RED);
         }
         @Override
-        public void extractContent(GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean isHovered, float partialTick) {
-            Font font = Minecraft.getInstance().font;
-            int x = this.getX();
+        public void extractContent(@NonNull GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean isHovered, float partialTick) {
             int y = this.getY();
-            int width = this.getWidth();
-            if (isHovered) {
-                graphics.fill(x, y, x + width, y + this.getHeight(), 0x22FFFFFF);
-            }
-            int controlW = 76;
-            drawLeftLabel(graphics, font, x + 6, y + 2, width - controlW - 18, isHovered);
-            int resetX = x + width - 22;
-            int btnX = resetX - 58;
-            this.button.setX(btnX);
-            this.button.setY(y + 3);
-            this.button.extractRenderState(graphics, mouseX, mouseY, partialTick);
+            int resetX = beginRow(graphics, Minecraft.getInstance().font, 76, isHovered);
+            renderWidgetAt(this.button, resetX - 58, y + 3, graphics, mouseX, mouseY, partialTick);
             this.resetBtn.active = this.getter.getAsBoolean() != this.defaultGetter.getAsBoolean();
-            this.resetBtn.setX(resetX);
-            this.resetBtn.setY(y + 3);
-            this.resetBtn.extractRenderState(graphics, mouseX, mouseY, partialTick);
+            renderWidgetAt(this.resetBtn, resetX, y + 3, graphics, mouseX, mouseY, partialTick);
         }
         @Override
-        public List children() {
-            return List.of(this.button, this.resetBtn);
-        }
-        @Override
-        public List narratables() {
+        public @NonNull List children() {
             return List.of(this.button, this.resetBtn);
         }
     }
@@ -655,38 +602,21 @@ public class HudConfigScreen extends Screen {
                 onCycle.run();
                 btn.setMessage(Component.literal(labelSupplier.get()));
             }).bounds(0, 0, 106, 20).build();
-            this.resetBtn = Button.builder(Component.literal("↺"), btn -> {
+            this.resetBtn = Button.builder(Component.literal("↺"), _ -> {
                 onReset.run();
                 this.button.setMessage(Component.literal(labelSupplier.get()));
             }).bounds(0, 0, 18, 20).build();
         }
         @Override
-        public void extractContent(GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean isHovered, float partialTick) {
-            Font font = Minecraft.getInstance().font;
-            int x = this.getX();
+        public void extractContent(@NonNull GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean isHovered, float partialTick) {
             int y = this.getY();
-            int width = this.getWidth();
-            if (isHovered) {
-                graphics.fill(x, y, x + width, y + this.getHeight(), 0x22FFFFFF);
-            }
-            int controlW = 126;
-            drawLeftLabel(graphics, font, x + 6, y + 2, width - controlW - 18, isHovered);
-            int resetX = x + width - 22;
-            int btnX = resetX - 108;
-            this.button.setX(btnX);
-            this.button.setY(y + 3);
-            this.button.extractRenderState(graphics, mouseX, mouseY, partialTick);
+            int resetX = beginRow(graphics, Minecraft.getInstance().font, 126, isHovered);
+            renderWidgetAt(this.button, resetX - 108, y + 3, graphics, mouseX, mouseY, partialTick);
             this.resetBtn.active = this.isModified.getAsBoolean();
-            this.resetBtn.setX(resetX);
-            this.resetBtn.setY(y + 3);
-            this.resetBtn.extractRenderState(graphics, mouseX, mouseY, partialTick);
+            renderWidgetAt(this.resetBtn, resetX, y + 3, graphics, mouseX, mouseY, partialTick);
         }
         @Override
-        public List children() {
-            return List.of(this.button, this.resetBtn);
-        }
-        @Override
-        public List narratables() {
+        public @NonNull List children() {
             return List.of(this.button, this.resetBtn);
         }
     }
@@ -704,21 +634,15 @@ public class HudConfigScreen extends Screen {
             this.defaultGetter = defaultGetter;
             this.maxSupplier = maxSupplier;
             this.slider = new IntSliderWidget(min, maxSupplier.getAsInt(), suffix, getter.getAsInt(), setter);
-            this.resetBtn = Button.builder(Component.literal("↺"), btn -> {
+            this.resetBtn = Button.builder(Component.literal("↺"), _ -> {
                 int def = Math.min(this.defaultGetter.getAsInt(), this.maxSupplier.getAsInt());
                 this.setter.accept(def);
                 this.slider.setMax(this.maxSupplier.getAsInt(), def);
             }).bounds(0, 0, 18, 20).build();
         }
         @Override
-        public void extractContent(GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean isHovered, float partialTick) {
-            Font font = Minecraft.getInstance().font;
-            int x = this.getX();
+        public void extractContent(@NonNull GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean isHovered, float partialTick) {
             int y = this.getY();
-            int width = this.getWidth();
-            if (isHovered) {
-                graphics.fill(x, y, x + width, y + this.getHeight(), 0x22FFFFFF);
-            }
             int currentMax = this.maxSupplier.getAsInt();
             int currentVal = this.getter.getAsInt();
             if (currentVal > currentMax) {
@@ -727,24 +651,13 @@ public class HudConfigScreen extends Screen {
             }
             this.slider.setMax(currentMax, currentVal);
 
-            int controlW = 126;
-            drawLeftLabel(graphics, font, x + 6, y + 2, width - controlW - 18, isHovered);
-            int resetX = x + width - 22;
-            int sliderX = resetX - 108;
-            this.slider.setX(sliderX);
-            this.slider.setY(y + 3);
-            this.slider.extractRenderState(graphics, mouseX, mouseY, partialTick);
+            int resetX = beginRow(graphics, Minecraft.getInstance().font, 126, isHovered);
+            renderWidgetAt(this.slider, resetX - 108, y + 3, graphics, mouseX, mouseY, partialTick);
             this.resetBtn.active = currentVal != Math.min(this.defaultGetter.getAsInt(), currentMax);
-            this.resetBtn.setX(resetX);
-            this.resetBtn.setY(y + 3);
-            this.resetBtn.extractRenderState(graphics, mouseX, mouseY, partialTick);
+            renderWidgetAt(this.resetBtn, resetX, y + 3, graphics, mouseX, mouseY, partialTick);
         }
         @Override
-        public List children() {
-            return List.of(this.slider, this.resetBtn);
-        }
-        @Override
-        public List narratables() {
+        public @NonNull List children() {
             return List.of(this.slider, this.resetBtn);
         }
     }
@@ -796,7 +709,7 @@ public class HudConfigScreen extends Screen {
                     this.slider.setFromInt(this.getter.getAsInt());
                 }
             }).bounds(0, 0, 20, 20).build();
-            this.resetBtn = Button.builder(Component.literal("↺"), btn -> {
+            this.resetBtn = Button.builder(Component.literal("↺"), _ -> {
                 int def = this.defaultGetter.getAsInt();
                 this.setter.accept(def);
                 this.slider.setFromInt(def);
@@ -804,45 +717,23 @@ public class HudConfigScreen extends Screen {
             }).bounds(0, 0, 18, 20).build();
         }
         @Override
-        public void extractContent(GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean isHovered, float partialTick) {
-            Font font = Minecraft.getInstance().font;
-            int x = this.getX();
+        public void extractContent(@NonNull GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean isHovered, float partialTick) {
             int y = this.getY();
-            int width = this.getWidth();
-            if (isHovered) {
-                graphics.fill(x, y, x + width, y + this.getHeight(), 0x22FFFFFF);
-            }
-            int totalControlW = 126;
-            drawLeftLabel(graphics, font, x + 6, y + 2, width - totalControlW - 18, isHovered);
-            int resetX = x + width - 22;
+            int resetX = beginRow(graphics, Minecraft.getInstance().font, 126, isHovered);
             int btnX = resetX - 22;
             int inputX = btnX - 84;
             this.resetBtn.active = this.getter.getAsInt() != this.defaultGetter.getAsInt();
-            this.resetBtn.setX(resetX);
-            this.resetBtn.setY(y + 3);
-            this.resetBtn.extractRenderState(graphics, mouseX, mouseY, partialTick);
-            this.modeToggleBtn.setX(btnX);
-            this.modeToggleBtn.setY(y + 3);
-            this.modeToggleBtn.extractRenderState(graphics, mouseX, mouseY, partialTick);
+            renderWidgetAt(this.resetBtn, resetX, y + 3, graphics, mouseX, mouseY, partialTick);
+            renderWidgetAt(this.modeToggleBtn, btnX, y + 3, graphics, mouseX, mouseY, partialTick);
             if (this.typingMode) {
-                this.textField.setX(inputX);
-                this.textField.setY(y + 4);
-                this.textField.extractRenderState(graphics, mouseX, mouseY, partialTick);
+                renderWidgetAt(this.textField, inputX, y + 4, graphics, mouseX, mouseY, partialTick);
             } else {
-                this.slider.setX(inputX);
-                this.slider.setY(y + 3);
                 this.slider.setWidth(82);
-                this.slider.extractRenderState(graphics, mouseX, mouseY, partialTick);
+                renderWidgetAt(this.slider, inputX, y + 3, graphics, mouseX, mouseY, partialTick);
             }
         }
         @Override
-        public List children() {
-            return this.typingMode
-                    ? List.of(this.textField, this.modeToggleBtn, this.resetBtn)
-                    : List.of(this.slider, this.modeToggleBtn, this.resetBtn);
-        }
-        @Override
-        public List narratables() {
+        public @NonNull List children() {
             return this.typingMode
                     ? List.of(this.textField, this.modeToggleBtn, this.resetBtn)
                     : List.of(this.slider, this.modeToggleBtn, this.resetBtn);
@@ -864,43 +755,24 @@ public class HudConfigScreen extends Screen {
                         .append(key.getTranslatedKeyMessage().copy().withStyle(ChatFormatting.WHITE, ChatFormatting.UNDERLINE))
                         .append(Component.literal(" <").withStyle(ChatFormatting.YELLOW)));
             }).bounds(0, 0, 84, 20).build();
-            this.resetBtn = Button.builder(Component.literal("↺"), btn -> {
+            this.resetBtn = Button.builder(Component.literal("↺"), _ -> {
                 if (this.key == null) return;
                 this.key.setKey(this.key.getDefaultKey());
                 KeyMapping.resetMapping();
-                if (HudConfigScreen.this.minecraft != null) {
-                    HudConfigScreen.this.minecraft.options.save();
-                }
+                HudConfigScreen.this.minecraft.options.save();
                 this.bindBtn.setMessage(this.key.getTranslatedKeyMessage());
             }).bounds(0, 0, 18, 20).build();
         }
         @Override
-        public void extractContent(GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean isHovered, float partialTick) {
-            Font font = Minecraft.getInstance().font;
-            int x = this.getX();
+        public void extractContent(@NonNull GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean isHovered, float partialTick) {
             int y = this.getY();
-            int width = this.getWidth();
-            if (isHovered) {
-                graphics.fill(x, y, x + width, y + this.getHeight(), 0x22FFFFFF);
-            }
-            int controlW = 104;
-            drawLeftLabel(graphics, font, x + 6, y + 2, width - controlW - 18, isHovered);
-            int resetX = x + width - 22;
-            int bindX = resetX - 86;
-            this.bindBtn.setX(bindX);
-            this.bindBtn.setY(y + 3);
-            this.bindBtn.extractRenderState(graphics, mouseX, mouseY, partialTick);
+            int resetX = beginRow(graphics, Minecraft.getInstance().font, 104, isHovered);
+            renderWidgetAt(this.bindBtn, resetX - 86, y + 3, graphics, mouseX, mouseY, partialTick);
             this.resetBtn.active = this.key != null && !this.key.isDefault();
-            this.resetBtn.setX(resetX);
-            this.resetBtn.setY(y + 3);
-            this.resetBtn.extractRenderState(graphics, mouseX, mouseY, partialTick);
+            renderWidgetAt(this.resetBtn, resetX, y + 3, graphics, mouseX, mouseY, partialTick);
         }
         @Override
-        public List children() {
-            return List.of(this.bindBtn, this.resetBtn);
-        }
-        @Override
-        public List narratables() {
+        public @NonNull List children() {
             return List.of(this.bindBtn, this.resetBtn);
         }
     }
@@ -946,35 +818,20 @@ public class HudConfigScreen extends Screen {
 
         ActionEntry(String title, String desc, String buttonLabel, Runnable onClick) {
             super(title, desc);
-            this.button = Button.builder(Component.literal(buttonLabel), btn -> onClick.run())
+            this.button = Button.builder(Component.literal(buttonLabel), _ -> onClick.run())
                     .bounds(0, 0, 106, 20)
                     .build();
         }
 
         @Override
-        public void extractContent(GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean isHovered, float partialTick) {
-            Font font = Minecraft.getInstance().font;
-            int x = this.getX();
+        public void extractContent(@NonNull GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean isHovered, float partialTick) {
             int y = this.getY();
-            int width = this.getWidth();
-            if (isHovered) {
-                graphics.fill(x, y, x + width, y + this.getHeight(), 0x22FFFFFF);
-            }
-            int controlW = 126;
-            drawLeftLabel(graphics, font, x + 6, y + 2, width - controlW - 18, isHovered);
-            int btnX = x + width - 22 - 108;
-            this.button.setX(btnX);
-            this.button.setY(y + 3);
-            this.button.extractRenderState(graphics, mouseX, mouseY, partialTick);
+            int resetX = beginRow(graphics, Minecraft.getInstance().font, 126, isHovered);
+            renderWidgetAt(this.button, resetX - 108, y + 3, graphics, mouseX, mouseY, partialTick);
         }
 
         @Override
-        public List children() {
-            return List.of(this.button);
-        }
-
-        @Override
-        public List narratables() {
+        public @NonNull List children() {
             return List.of(this.button);
         }
     }

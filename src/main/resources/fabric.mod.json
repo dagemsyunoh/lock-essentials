@@ -15,9 +15,6 @@
 	"icon": "assets/lock-hud/icon.png",
 	"environment": "*",
 	"entrypoints": {
-		"main": [
-			"com.lockjinns.LockSHUD"
-		],
 		"client": [
 			"com.lockjinns.client.LockSHUDClient"
 		]
