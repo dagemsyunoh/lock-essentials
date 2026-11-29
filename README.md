@@ -1,6 +1,6 @@
 # Lock's HUD Mod (`lock-hud`)
 
-A sleek, highly customizable client-side HUD overhaul for **Minecraft 26.3 (Fabric)**. Lock's HUD replaces and expands vanilla status bars with compact, informative widgets, live 3D entity portraits, AppleSkin-style food previews, and full in-game layout calibration.
+A sleek, highly customizable client-side HUD overhaul for **Minecraft 26.3 (Fabric)**. Lock's HUD replaces and expands vanilla status bars with compact, informative widgets, live 3D entity portraits, food previews, and full in-game layout calibration.
 
 ---
 
@@ -14,7 +14,7 @@ A sleek, highly customizable client-side HUD overhaul for **Minecraft 26.3 (Fabr
 
 ### 2. Hunger & Saturation
 * **Saturation Overlay:** Displays your hidden saturation level directly over the hunger bar.
-* **Held Food Preview:** AppleSkin-style preview showing expected hunger restoration, saturation gain, and healing while holding food.
+* **Held Food Preview:** Displays a preview of expected hunger restoration, saturation gain, and healing while holding food.
 * **Numeric Hunger & Saturation:** Optional `hunger+saturation/20` readout above the hunger bar.
 
 ### 3. Mount Health
@@ -46,7 +46,7 @@ A sleek, highly customizable client-side HUD overhaul for **Minecraft 26.3 (Fabr
 * **Low Durability Alerts:** Triggers an alert when gear drops below a configurable threshold (`5%–50%`) and repeats every configurable percentage step (`1%–50%`).
 
 ### 8. Held Item Tooltip
-* **Rich Hotbar Switch Cards:** Briefly displays an elevated, chamfered info card above the hotbar when switching items or slots.
+* **Rich Hotbar Switch Cards:** Briefly displays an info card above the hotbar when switching items or slots.
 * **Visual Food & Effect Rows:** Shows hunger shanks, saturation overlays, instant heal/damage hearts, absorption hearts, and regeneration/poison/wither heart-per-second rates.
 * **Configurable Text & Effects:**
   * Toggle vanilla `"When Applied:"` absorption text instead of golden absorption hearts.

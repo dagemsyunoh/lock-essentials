@@ -143,7 +143,7 @@ public class HudConfigScreen extends Screen {
         // 3. Hunger & Saturation
         ConfigGroup hunger = new ConfigGroup("Hunger & Saturation");
         hunger.add(toggle("Custom Hunger & Saturation", "Replaces vanilla hunger bar with custom saturation display", () -> cfg.hungerEnabled, v -> cfg.hungerEnabled = v, () -> DEFAULTS.hungerEnabled));
-        hunger.add(toggle("Held Food Preview", "AppleSkin-style preview of hunger, saturation, and heal", () -> cfg.hungerFoodPreview, v -> cfg.hungerFoodPreview = v, () -> DEFAULTS.hungerFoodPreview));
+        hunger.add(toggle("Held Food Preview", "Show preview of hunger, saturation, and heal", () -> cfg.hungerFoodPreview, v -> cfg.hungerFoodPreview = v, () -> DEFAULTS.hungerFoodPreview));
         hunger.add(toggle("Numeric Hunger & Saturation", "Displays hunger+saturation/20 above the hunger bar", () -> cfg.hungerNumericText, v -> cfg.hungerNumericText = v, () -> DEFAULTS.hungerNumericText));
         this.groups.add(hunger);
 

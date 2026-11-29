@@ -87,7 +87,6 @@ public class CustomHungerHud {
             previewFoodLevel = Mth.clamp(
                     foodLevel + heldFood.food().nutrition(), 0, 20
             );
-            // AppleSkin 3.0.10 uses FoodProperties.saturation() directly.
             previewSaturationLevel = Math.min(
                     (float) previewFoodLevel,
                     saturationLevel + heldFood.food().saturation()
@@ -158,7 +157,7 @@ public class CustomHungerHud {
             }
         }
 
-        // AppleSkin-style potential health restoration preview.
+        // potential health restoration preview.
         if (heldFood != null && cfg.healthEnabled && player.isHurt()) {
             float estimatedHeal = estimateHealthGain(
                     player,
@@ -264,10 +263,6 @@ public class CustomHungerHud {
         return new HeldFood(food, consumable);
     }
 
-    /**
-     * Mirrors AppleSkin's exhaustion-aware natural-regeneration estimate.
-     * The preview assumes natural regeneration is enabled by the world/server.
-     */
     private static float estimateHealthGain(
             LocalPlayer player,
             int foodAfterEating,
@@ -285,8 +280,7 @@ public class CustomHungerHud {
             );
         }
 
-        // Include Regeneration effects granted by the food's consume effects,
-        // following AppleSkin's duration / effect interval estimate.
+        // Include Regeneration effects granted by the food's consume effects
         for (ConsumeEffect effect : consumable.onConsumeEffects()) {
             if (!(effect instanceof ApplyStatusEffectsConsumeEffect applyEffects)) {
                 continue;
