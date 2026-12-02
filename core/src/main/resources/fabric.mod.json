@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "lock-core",
+  "version": "${version}",
+  "name": "Lock's Core",
+  "description": "Shared UI widgets, rendering helpers, and config utilities for Lock's mods.",
+  "authors": [
+    "LockJinns"
+  ],
+  "license": "CC0-1.0",
+  "environment": "*",
+  "entrypoints": {
+    "client": [
+      "com.lockjinns.core.LockCoreClient"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~26.3",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}

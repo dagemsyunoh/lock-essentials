@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "id": "lock-hud",
+  "version": "${version}",
+  "name": "Lock's HUD",
+  "description": "Customizable client-side HUD overhaul for Minecraft.",
+  "authors": [
+    "LockJinns"
+  ],
+  "license": "CC0-1.0",
+  "environment": "*",
+  "entrypoints": {
+    "client": [
+      "com.lockjinns.hud.client.LockHudClient"
+    ]
+  },
+  "mixins": [
+    {
+      "config": "lock-hud.client.mixins.json",
+      "environment": "client"
+    }
+  ],
+  "depends": {
+    "fabricloader": ">=0.20.1",
+    "minecraft": "~26.3",
+    "java": ">=25",
+    "fabric-api": "*",
+    "lock-core": "*"
+  }
+}

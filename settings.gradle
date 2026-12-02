@@ -9,5 +9,10 @@ pluginManagement {
 	}
 }
 
-// Should match your modid
-rootProject.name = 'lock-hud'
+// Should match your umbrella modid
+rootProject.name = 'lock-essentials'
+
+['core', 'hud', 'overlays', 'inventory', 'tweaks'].each { name ->
+    include(name)
+    project(":${name}").projectDir.mkdirs()
+}

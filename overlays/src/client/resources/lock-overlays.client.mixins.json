@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "package": "com.lockjinns.overlays.client.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "EntityRendererMixin",
+    "EntityRenderStateMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

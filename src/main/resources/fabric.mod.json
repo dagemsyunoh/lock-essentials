@@ -1,31 +1,20 @@
 {
 	"schemaVersion": 1,
-	"id": "lock-hud",
+  "id": "lock-essentials",
 	"version": "${version}",
-	"name": "Lock's HUD",
-	"description": "This is an example description! Tell everyone what your mod is about!",
+  "name": "Lock's Essentials",
+  "description": "All-in-one collection bundling Lock's Core, Lock's HUD, Lock's Overlays, Lock's Inventory, and Lock's Tweaks.",
 	"authors": [
-		"Me!"
+      "LockJinns"
 	],
-	"contact": {
-		"homepage": "https://fabricmc.net/",
-		"sources": "https://github.com/FabricMC/fabric-example-mod"
-	},
 	"license": "CC0-1.0",
-	"icon": "assets/lock-hud/icon.png",
+  "icon": "assets/lock-essentials/icon.png",
 	"environment": "*",
 	"entrypoints": {
 		"client": [
-			"com.lockjinns.client.LockSHUDClient"
+          "com.lockjinns.client.LockEssentialsClient"
 		]
 	},
-	"mixins": [
-		"lock-hud.mixins.json",
-		{
-			"config": "lock-hud.client.mixins.json",
-			"environment": "client"
-		}
-	],
 	"depends": {
 		"fabricloader": ">=0.20.1",
 		"minecraft": "~26.3",

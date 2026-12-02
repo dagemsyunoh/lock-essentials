@@ -1,0 +1,196 @@
+package com.lockjinns.hud.client.config;
+
+import com.google.gson.Gson;
+import com.google.gson.GsonBuilder;
+import com.lockjinns.core.config.ScreenAnchor;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.util.Mth;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+
+public class HudConfig {
+    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    private static final Path CONFIG_PATH = FabricLoader.getInstance().getConfigDir().resolve("lock-hud.json");
+
+    public static HudConfig INSTANCE = new HudConfig();
+
+    // ==========================================
+    // 1. Experience & Locator Bar
+    // ==========================================
+    public boolean expLocatorEnabled = true;
+    public boolean alwaysShowExpAndLevel = true;
+    public boolean alwaysShowLocator = true;
+    public boolean locatorPlayerHeads = true;
+    public boolean expHazardOverlay = true;
+
+    // ==========================================
+    // 2. Health Points
+    // ==========================================
+    public boolean healthEnabled = true;
+    public boolean healthMultiplierBadge = true;
+    public boolean healthAbsorptionHearts = true;
+    public boolean healthNumericText = false;
+
+    // ==========================================
+    // 3. Hunger & Saturation
+    // ==========================================
+    public boolean hungerEnabled = true;
+    public boolean hungerFoodPreview = true;
+    public boolean hungerNumericText = false;
+
+    // ==========================================
+    // 4. Mount Health
+    // ==========================================
+    public boolean mountHealthEnabled = true;
+    public boolean mountHealthSingleRowStack = true;
+    public boolean mountHealthNumericText = false;
+
+    // ==========================================
+    // 5. Armor & Toughness
+    // ==========================================
+    public boolean armorEnabled = true;
+    public boolean armorMaterialColors = true;
+    public boolean armorMultiplierBadge = true;
+    public boolean armorNumericText = false;
+    public boolean toughnessEnabled = true;
+    public boolean toughnessHideEmpty = true;
+    public boolean toughnessNumericText = false;
+
+    // ==========================================
+    // 6. Bedrock Paperdoll
+    // ==========================================
+    public boolean paperdollEnabled = true;
+    public boolean paperdollOnAction = true;
+    public int paperdollScale = 100;
+    public ScreenAnchor paperdollAnchor = ScreenAnchor.TOP_RIGHT;
+    public int paperdollOffsetX = 0;
+    public int paperdollOffsetY = 0;
+
+    // ==========================================
+    // 7. Equipment & Durability
+    // ==========================================
+    public boolean durabilityEnabled = true;
+    public DurabilityDisplayMode durabilityDisplayMode = DurabilityDisplayMode.PERCENTAGE;
+    public boolean durabilityColorCoded = true;
+    public int durabilityScale = 100;
+    public ScreenAnchor durabilityAnchor = ScreenAnchor.BOTTOM_LEFT;
+    public int durabilityOffsetX = 0;
+    public int durabilityOffsetY = 0;
+
+    // ==========================================
+    // 8. Notification Warnings
+    // ==========================================
+    public boolean durabilityWarningEnabled = true;
+    public int durabilityWarningThreshold = 20;
+    public int durabilityWarningRepeatStep = 5;
+    public boolean inventoryWarningEnabled = true;
+    public int inventoryWarningThreshold = 90;
+    public int inventoryWarningRepeatStep = 5;
+
+    // ==========================================
+    // 9. Held Item Tooltip
+    // ==========================================
+    public boolean heldItemTooltipEnabled = true;
+    public boolean heldItemTooltipShowContainerContents = true;
+    public boolean heldItemTooltipShulkerIcons = true;
+    public boolean heldItemTooltipHideEmptyShulkerSlots = false;
+    public boolean heldItemTooltipShowShulkerBar = false;
+    public boolean heldItemTooltipShowAllContainerContents = true;
+    public boolean heldItemTooltipUseWhenAppliedForAbsorption = true;
+    public boolean heldItemTooltipHideHeartRate = false;
+    public boolean heldItemTooltipHideItemEffects = false;
+    public int heldItemTooltipScale = 100;
+    public int heldItemTooltipOffsetX = 0;
+    public int heldItemTooltipOffsetY = 0;
+
+    // ==========================================
+    // 10. Status Effects
+    // ==========================================
+    public boolean effectsEnabled = true;
+    public EffectTimerMode effectsTimerMode = EffectTimerMode.BAR;
+    public int effectsScale = 100;
+    public ScreenAnchor effectsAnchor = ScreenAnchor.TOP_RIGHT;
+    public int effectsOffsetX = 0;
+    public int effectsOffsetY = 0;
+
+    // ==========================================
+    // 11. Item Pickup Notifier
+    // ==========================================
+    public boolean pickupEnabled = true;
+    public boolean pickupStackDuplicates = true;
+    public int pickupScale = 100;
+    public ScreenAnchor pickupAnchor = ScreenAnchor.BOTTOM_RIGHT;
+    public int pickupOffsetX = 0;
+    public int pickupOffsetY = 0;
+
+    // ==========================================
+    // 12. World Info Panel
+    // ==========================================
+    public boolean infoPanelEnabled = true;
+    public boolean infoShowCoordinates = true;
+    public boolean infoShowBiome = true;
+    public boolean infoShowDirection = true;
+    public boolean infoFullDirectionName = true;
+    public boolean infoShowDayCounter = true;
+    public boolean infoShowGameTime = true;
+    public boolean infoShowDimensionWithoutClock = true;
+    public boolean infoShowIcons = true;
+    public boolean infoRequireItems = false;
+    public int infoPanelScale = 100;
+    public ScreenAnchor infoPanelAnchor = ScreenAnchor.TOP_LEFT;
+    public int infoPanelOffsetX = 0;
+    public int infoPanelOffsetY = 0;
+
+    // ==========================================
+    // 13. Target Block/Entity Information
+    // ==========================================
+    public boolean targetInfoEnabled = true;
+    public boolean targetShowBlocks = true;
+    public boolean targetShowHarvestTool = true;
+    public boolean targetShowModName = true;
+    public boolean targetShowEntities = true;
+    public boolean targetEntityUseHearts = false;
+    public int targetHealthDividerPercent = 20;
+    public boolean targetHostilityBarColors = true;
+    public int targetFriendlyBarColor = 0x3EC954;
+    public int targetNeutralBarColor = 0xF2B029;
+    public int targetHostileBarColor = 0xE03834;
+    public int targetInfoScale = 100;
+    public ScreenAnchor targetInfoAnchor = ScreenAnchor.TOP_CENTER;
+    public int targetInfoOffsetX = 0;
+    public int targetInfoOffsetY = 0;
+
+    public static void load() {
+        if (Files.exists(CONFIG_PATH)) {
+            try {
+                HudConfig loaded = GSON.fromJson(Files.readString(CONFIG_PATH), HudConfig.class);
+                if (loaded != null) {
+                    INSTANCE = loaded;
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        INSTANCE.paperdollScale = clampScale(INSTANCE.paperdollScale);
+        INSTANCE.durabilityScale = clampScale(INSTANCE.durabilityScale);
+        INSTANCE.heldItemTooltipScale = clampScale(INSTANCE.heldItemTooltipScale);
+        INSTANCE.effectsScale = clampScale(INSTANCE.effectsScale);
+        INSTANCE.pickupScale = clampScale(INSTANCE.pickupScale);
+        INSTANCE.infoPanelScale = clampScale(INSTANCE.infoPanelScale);
+        INSTANCE.targetInfoScale = clampScale(INSTANCE.targetInfoScale);
+        save();
+    }
+
+    private static int clampScale(int scale) {
+        return scale <= 0 ? 100 : Mth.clamp(scale, 50, 200);
+    }
+
+    public static void save() {
+        try {
+            Files.createDirectories(CONFIG_PATH.getParent());
+            Files.writeString(CONFIG_PATH, GSON.toJson(INSTANCE));
+        } catch (IOException ignored) {
+        }
+    }
+}
