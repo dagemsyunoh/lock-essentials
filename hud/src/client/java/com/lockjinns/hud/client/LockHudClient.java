@@ -358,13 +358,12 @@ public class LockHudClient implements ClientModInitializer {
                     HudConfig cfg = HudConfig.INSTANCE;
                     float targetScale = 0.75f * (Mth.clamp(cfg.targetInfoScale, 50, 200) / 100.0f);
                     float worldInfoScale = 0.80f * (Mth.clamp(cfg.infoPanelScale, 50, 200) / 100.0f);
-                    float durabilityScale = Mth.clamp(cfg.durabilityScale, 50, 200) / 100.0f;
                     float pickupScale = Mth.clamp(cfg.pickupScale, 50, 200) / 100.0f;
 
                     renderScaledHud(graphics, cfg.targetInfoAnchor, targetScale, () -> TargetInfoHud.render(graphics));
                     renderScaledHud(graphics, cfg.infoPanelAnchor, worldInfoScale, () -> WorldInfoHud.render(graphics));
                     PaperdollHud.render(graphics);
-                    renderScaledHud(graphics, cfg.durabilityAnchor, durabilityScale, () -> EquipmentDurabilityHud.render(graphics));
+                    EquipmentDurabilityHud.render(graphics);
                     EquipmentDurabilityHud.renderOffhandOverlay(graphics);
                     HeldItemTooltipHud.render(graphics);
                     NotificationWarningHud.render(graphics);

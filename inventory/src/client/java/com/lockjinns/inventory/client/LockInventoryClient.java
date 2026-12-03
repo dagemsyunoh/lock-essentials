@@ -1,10 +1,82 @@
 package com.lockjinns.inventory.client;
 
+import com.lockjinns.core.config.LockConfigRegistry;
+import com.lockjinns.inventory.client.config.InventoryConfig;
+import com.lockjinns.inventory.client.config.InventoryConfigScreen;
+import com.lockjinns.inventory.client.handler.SlotCyclerHandler;
+import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.resources.Identifier;
 
 public class LockInventoryClient implements ClientModInitializer {
+    private static final KeyMapping.Category INVENTORY_CATEGORY =
+            KeyMapping.Category.register(Identifier.fromNamespaceAndPath("lock-inventory", "general"));
+    public static KeyMapping cycleDownKey;
+    public static KeyMapping cycleUpKey;
+    public static KeyMapping wholeHotbarModifierKey;
+
     @Override
     public void onInitializeClient() {
-        // Lock's Inventory client initialization
+        InventoryConfig.load();
+        LockConfigRegistry.register(InventoryConfigScreen.PROVIDER);
+
+        cycleDownKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.lock-inventory.cycle_down",
+                InputConstants.Type.KEYBOARD,
+                InputConstants.KEY_J,
+                INVENTORY_CATEGORY
+        ));
+        LockConfigRegistry.registerKeybind(
+                "Cycle Slot Down Key",
+                "Rotate inventory column downward into your active hotbar slot",
+                cycleDownKey
+        );
+
+        cycleUpKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.lock-inventory.cycle_up",
+                InputConstants.Type.KEYBOARD,
+                InputConstants.KEY_K,
+                INVENTORY_CATEGORY
+        ));
+        LockConfigRegistry.registerKeybind(
+                "Cycle Slot Up Key",
+                "Rotate inventory column upward into your active hotbar slot",
+                cycleUpKey
+        );
+
+        wholeHotbarModifierKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.lock-inventory.whole_hotbar_modifier",
+                InputConstants.Type.KEYBOARD,
+                InputConstants.KEY_LALT,
+                INVENTORY_CATEGORY
+        ));
+        LockConfigRegistry.registerKeybind(
+                "Whole Hotbar Modifier Key",
+                "Hold while cycling (Alt+J / Alt+K) to preview and cycle all 9 hotbar columns at once",
+                wholeHotbarModifierKey
+        );
+
+        ClientTickEvents.END_CLIENT_TICK.register(SlotCyclerHandler::tick);
+        HudElementRegistry.replaceElement(VanillaHudElements.HOTBAR, original -> (graphics, tickCounter) -> {
+            float liftY = SlotCyclerHandler.getMainHotbarLiftY();
+            if (Math.abs(liftY) > 0.05f) {
+                graphics.pose().pushMatrix();
+                graphics.pose().translate(0.0f, liftY);
+                original.extractRenderState(graphics, tickCounter);
+                graphics.pose().popMatrix();
+            } else {
+                original.extractRenderState(graphics, tickCounter);
+            }
+        });
+        HudElementRegistry.attachElementAfter(
+                VanillaHudElements.HOTBAR,
+                Identifier.fromNamespaceAndPath("lock-inventory", "slot_cycler"),
+                (graphics, _) -> SlotCyclerHandler.renderHud(graphics)
+        );
     }
 }

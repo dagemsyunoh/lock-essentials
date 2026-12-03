@@ -73,7 +73,6 @@ public class HudConfig {
     public boolean durabilityEnabled = true;
     public DurabilityDisplayMode durabilityDisplayMode = DurabilityDisplayMode.PERCENTAGE;
     public boolean durabilityColorCoded = true;
-    public int durabilityScale = 100;
     public ScreenAnchor durabilityAnchor = ScreenAnchor.BOTTOM_LEFT;
     public int durabilityOffsetX = 0;
     public int durabilityOffsetY = 0;
@@ -172,7 +171,6 @@ public class HudConfig {
             }
         }
         INSTANCE.paperdollScale = clampScale(INSTANCE.paperdollScale);
-        INSTANCE.durabilityScale = clampScale(INSTANCE.durabilityScale);
         INSTANCE.heldItemTooltipScale = clampScale(INSTANCE.heldItemTooltipScale);
         INSTANCE.effectsScale = clampScale(INSTANCE.effectsScale);
         INSTANCE.pickupScale = clampScale(INSTANCE.pickupScale);

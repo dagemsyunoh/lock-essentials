@@ -65,7 +65,7 @@ public class LockTweaksClient implements ClientModInitializer {
         fullbrightKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.lock-tweaks.fullbright",
                 InputConstants.Type.KEYBOARD,
-                InputConstants.KEY_G,
+                InputConstants.KEY_V,
                 TWEAKS_CATEGORY
         ));
         LockConfigRegistry.registerKeybind(
