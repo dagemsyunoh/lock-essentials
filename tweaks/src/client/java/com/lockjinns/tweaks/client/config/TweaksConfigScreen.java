@@ -36,7 +36,8 @@ public class TweaksConfigScreen extends BaseConfigScreen {
             for (KeyMapping mapping : new KeyMapping[]{
                     LockTweaksClient.zoomKey,
                     LockTweaksClient.zoomOutKey,
-                    LockTweaksClient.zoomInKey
+                    LockTweaksClient.zoomInKey,
+                    LockTweaksClient.fullbrightKey
             }) {
                 if (mapping != null) {
                     mapping.setKey(mapping.getDefaultKey());
@@ -54,7 +55,8 @@ public class TweaksConfigScreen extends BaseConfigScreen {
             String zKey = LockTweaksClient.zoomKey != null ? LockTweaksClient.zoomKey.saveString() : "";
             String outKey = LockTweaksClient.zoomOutKey != null ? LockTweaksClient.zoomOutKey.saveString() : "";
             String inKey = LockTweaksClient.zoomInKey != null ? LockTweaksClient.zoomInKey.saveString() : "";
-            return zKey + "|" + outKey + "|" + inKey + "\n" + SNAPSHOT_GSON.toJson(TweaksConfig.INSTANCE);
+            String fbKey = LockTweaksClient.fullbrightKey != null ? LockTweaksClient.fullbrightKey.saveString() : "";
+            return zKey + "|" + outKey + "|" + inKey + "|" + fbKey + "\n" + SNAPSHOT_GSON.toJson(TweaksConfig.INSTANCE);
         }
 
         @Override
@@ -74,7 +76,8 @@ public class TweaksConfigScreen extends BaseConfigScreen {
             KeyMapping[] mappings = {
                     LockTweaksClient.zoomKey,
                     LockTweaksClient.zoomOutKey,
-                    LockTweaksClient.zoomInKey
+                    LockTweaksClient.zoomInKey,
+                    LockTweaksClient.fullbrightKey
             };
             boolean changed = false;
             for (int i = 0; i < mappings.length && i < keys.length; i++) {
@@ -172,6 +175,26 @@ public class TweaksConfigScreen extends BaseConfigScreen {
                 () -> DEFAULTS.zoomIndicatorOffsetY
         ).dependsOn(() -> cfg.zoomEnabled && cfg.zoomShowIndicator));
         outGroups.add(zoom);
+
+        ConfigGroup fullbright = new ConfigGroup("Fullbright");
+        fullbright.add(screen.toggle(
+                "Fullbright",
+                "Brightens dark caves, night, and underwater without needing torches or Night Vision",
+                () -> cfg.fullbrightEnabled,
+                v -> cfg.fullbrightEnabled = v,
+                () -> DEFAULTS.fullbrightEnabled
+        ));
+        fullbright.add(screen.intSlider(
+                "Gamma Level",
+                "Effective brightness gamma percentage when Fullbright is active (100% = vanilla max, 1000% = full bright)",
+                100,
+                () -> 1500,
+                "%",
+                () -> cfg.fullbrightGammaPercent,
+                v -> cfg.fullbrightGammaPercent = v,
+                () -> DEFAULTS.fullbrightGammaPercent
+        ).dependsOn(() -> cfg.fullbrightEnabled));
+        outGroups.add(fullbright);
     }
 
     @Override

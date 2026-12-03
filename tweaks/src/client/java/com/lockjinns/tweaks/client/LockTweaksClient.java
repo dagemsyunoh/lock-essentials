@@ -19,6 +19,7 @@ public class LockTweaksClient implements ClientModInitializer {
     public static KeyMapping zoomKey;
     public static KeyMapping zoomOutKey;
     public static KeyMapping zoomInKey;
+    public static KeyMapping fullbrightKey;
 
     @Override
     public void onInitializeClient() {
@@ -61,7 +62,27 @@ public class LockTweaksClient implements ClientModInitializer {
                 zoomInKey
         );
 
-        ClientTickEvents.END_CLIENT_TICK.register(ZoomHandler::tick);
+        fullbrightKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.lock-tweaks.fullbright",
+                InputConstants.Type.KEYBOARD,
+                InputConstants.KEY_G,
+                TWEAKS_CATEGORY
+        ));
+        LockConfigRegistry.registerKeybind(
+                "Toggle Fullbright Key",
+                "Toggle Fullbright brightness boost on or off",
+                fullbrightKey
+        );
+
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            ZoomHandler.tick(client);
+            if (fullbrightKey != null) {
+                while (fullbrightKey.consumeClick()) {
+                    TweaksConfig.INSTANCE.fullbrightEnabled = !TweaksConfig.INSTANCE.fullbrightEnabled;
+                    TweaksConfig.save();
+                }
+            }
+        });
 
         HudElementRegistry.attachElementAfter(
                 VanillaHudElements.HOTBAR,

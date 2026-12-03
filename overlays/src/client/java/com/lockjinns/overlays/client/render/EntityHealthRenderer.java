@@ -38,7 +38,7 @@ public class EntityHealthRenderer {
         LocalPlayer player = mc.player;
         OverlaysConfig cfg = OverlaysConfig.INSTANCE;
         if (player == null || !cfg.entityHealthEnabled) return;
-        if (living == player || !living.isAlive() || living.isSpectator()) return;
+        if (living == player || player.getVehicle() == living || !living.isAlive() || living.isSpectator()) return;
 
         double maxDistSq = (double) cfg.entityHealthMaxDistance * cfg.entityHealthMaxDistance;
         double distSq = living.distanceToSqr(player);

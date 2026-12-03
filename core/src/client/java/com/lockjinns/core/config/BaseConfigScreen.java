@@ -7,7 +7,9 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.*;
+import net.minecraft.client.gui.narration.NarrationElementOutput;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.InputWithModifiers;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
@@ -22,6 +24,7 @@ public abstract class BaseConfigScreen extends Screen {
     protected final Screen parent;
     protected final List<ConfigGroup> groups = new ArrayList<>();
     private final Set<String> collapsedModules = new HashSet<>();
+    private final Set<String> collapsedGroups = new HashSet<>();
     private ConfigListWidget list;
     private String searchQuery = "";
     private KeyMapping rebindingKey = null;
@@ -70,6 +73,25 @@ public abstract class BaseConfigScreen extends Screen {
         this.rebuildList();
     }
 
+    private static AbstractButton createHeaderClickTarget(Component label, Runnable onToggle) {
+        return new AbstractButton(0, 0, 200, 22, label) {
+            @Override
+            public void onPress(@NonNull InputWithModifiers modifiers) {
+                onToggle.run();
+            }
+
+            @Override
+            protected void extractContents(@NonNull GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+                // Visuals are drawn by the header entry's extractContent
+            }
+
+            @Override
+            protected void updateWidgetNarration(@NonNull NarrationElementOutput output) {
+                this.defaultButtonNarrationText(output);
+            }
+        };
+    }
+
     protected abstract void buildGroups();
 
     protected abstract void onCancel();
@@ -77,6 +99,13 @@ public abstract class BaseConfigScreen extends Screen {
     protected abstract void onResetAll();
 
     protected abstract void onSave();
+
+    private void toggleGroupCollapsed(String groupKey) {
+        if (!this.collapsedGroups.add(groupKey)) {
+            this.collapsedGroups.remove(groupKey);
+        }
+        this.rebuildList();
+    }
 
     @Override
     protected void init() {
@@ -96,8 +125,8 @@ public abstract class BaseConfigScreen extends Screen {
         this.rebuildList();
 
         int btnW = 100;
-        int gap = 6;
-        int totalW = btnW * 3 + gap * 2;
+        int gap = 8;
+        int totalW = btnW * 2 + gap;
         int startBtnX = (this.width - totalW) / 2;
         int btnY = this.height - 26;
 
@@ -106,54 +135,10 @@ public abstract class BaseConfigScreen extends Screen {
             this.minecraft.gui.setScreen(this.parent);
         }).bounds(startBtnX, btnY, btnW, 20).build());
 
-        this.addRenderableWidget(Button.builder(Component.literal("Reset All").withStyle(ChatFormatting.YELLOW), _ -> {
-            this.onResetAll();
-            this.buildGroups();
-            this.rebuildList();
-        }).bounds(startBtnX + btnW + gap, btnY, btnW, 20).build());
-
         this.addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, _ -> {
             this.onSave();
             this.minecraft.gui.setScreen(this.parent);
-        }).bounds(startBtnX + (btnW + gap) * 2, btnY, btnW, 20).build());
-    }
-
-    public void rebuildList() {
-        if (this.list == null) return;
-        double prevScroll = this.list.scrollAmount();
-        this.list.clearAllEntries();
-        String q = this.searchQuery.trim().toLowerCase(Locale.ROOT);
-        boolean hideInactive = CoreConfig.INSTANCE.hideDisabledSubOptions;
-        String currentModule = null;
-
-        for (ConfigGroup group : this.groups) {
-            List<ConfigEntry> matchedEntries = filterGroupEntries(group, q, hideInactive);
-            if (matchedEntries.isEmpty()) {
-                continue;
-            }
-
-            if (group.moduleName != null && !group.moduleName.isEmpty()) {
-                boolean isCollapsed = q.isEmpty() && this.collapsedModules.contains(group.moduleName);
-                if (!group.moduleName.equals(currentModule)) {
-                    currentModule = group.moduleName;
-                    String targetModule = currentModule;
-                    this.list.addConfigEntry(new ModuleHeaderEntry(
-                            targetModule,
-                            isCollapsed,
-                            () -> toggleModuleCollapsed(targetModule)
-                    ));
-                }
-                if (isCollapsed) {
-                    continue;
-                }
-            }
-
-            this.list.addConfigEntry(new CategoryHeaderEntry(group.title));
-            for (ConfigEntry matchedEntry : matchedEntries) {
-                this.list.addConfigEntry(matchedEntry);
-            }
-        }
-        this.list.setScrollAmount(prevScroll);
+        }).bounds(startBtnX + btnW + gap, btnY, btnW, 20).build());
     }
 
     public Minecraft getClient() {
@@ -306,18 +291,52 @@ public abstract class BaseConfigScreen extends Screen {
         String get();
     }
 
-    public static class ConfigGroup {
-        final String title;
-        final List entries = new ArrayList<>();
-        String moduleName;
+    public void rebuildList() {
+        if (this.list == null) return;
+        double prevScroll = this.list.scrollAmount();
+        this.list.clearAllEntries();
+        String q = this.searchQuery.trim().toLowerCase(Locale.ROOT);
+        boolean hideInactive = CoreConfig.INSTANCE.hideDisabledSubOptions;
+        String currentModule = null;
 
-        public ConfigGroup(String title) {
-            this.title = title;
-        }
+        for (ConfigGroup group : this.groups) {
+            List<ConfigEntry> matchedEntries = filterGroupEntries(group, q, hideInactive);
+            if (matchedEntries.isEmpty()) {
+                continue;
+            }
 
-        public void add(ConfigEntry entry) {
-            this.entries.add(entry);
+            if (group.moduleName != null && !group.moduleName.isEmpty()) {
+                boolean isCollapsed = q.isEmpty() && this.collapsedModules.contains(group.moduleName);
+                if (!group.moduleName.equals(currentModule)) {
+                    currentModule = group.moduleName;
+                    String targetModule = currentModule;
+                    this.list.addConfigEntry(new ModuleHeaderEntry(
+                            targetModule,
+                            isCollapsed,
+                            () -> toggleModuleCollapsed(targetModule)
+                    ));
+                }
+                if (isCollapsed) {
+                    continue;
+                }
+            }
+
+            String groupKey = (group.moduleName != null ? group.moduleName : "") + "::" + group.title;
+            boolean groupCollapsed = group.collapsible && q.isEmpty() && this.collapsedGroups.contains(groupKey);
+            this.list.addConfigEntry(new CategoryHeaderEntry(
+                    group.title,
+                    group.collapsible,
+                    groupCollapsed,
+                    group.collapsible ? () -> toggleGroupCollapsed(groupKey) : null
+            ));
+            if (groupCollapsed) {
+                continue;
+            }
+            for (ConfigEntry matchedEntry : matchedEntries) {
+                this.list.addConfigEntry(matchedEntry);
+            }
         }
+        this.list.setScrollAmount(prevScroll);
     }
 
     private static class ConfigListWidget extends ContainerObjectSelectionList {
@@ -429,36 +448,30 @@ public abstract class BaseConfigScreen extends Screen {
         }
     }
 
-    private static class ModuleHeaderEntry extends ConfigEntry {
-        private final Button toggleButton;
+    public static class ConfigGroup {
+        final String title;
+        final List entries = new ArrayList<>();
+        String moduleName;
+        public boolean collapsible = true;
 
-        ModuleHeaderEntry(String moduleName, boolean collapsed, Runnable onToggle) {
-            super(moduleName, "");
-            Component label = Component.literal((collapsed ? "▶ " : "▼ ") + moduleName)
-                    .withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD);
-            this.toggleButton = Button.builder(label, _ -> onToggle.run())
-                    .bounds(0, 0, 200, 20)
-                    .build();
+        public ConfigGroup(String title) {
+            this.title = title;
         }
 
-        @Override
-        public void extractContent(@NonNull GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean isHovered, float partialTick) {
-            int x = this.getX();
-            int y = this.getY();
-            int width = this.getWidth();
-            this.toggleButton.setWidth(Math.max(40, width - 8));
-            renderWidgetAt(this.toggleButton, x + 4, y + 3, graphics, mouseX, mouseY, partialTick);
-        }
-
-        @Override
-        public @NonNull List children() {
-            return List.of(this.toggleButton);
+        public void add(ConfigEntry entry) {
+            this.entries.add(entry);
         }
     }
 
-    private static class CategoryHeaderEntry extends ConfigEntry {
-        CategoryHeaderEntry(String title) {
-            super(title, "");
+    private static class ModuleHeaderEntry extends ConfigEntry {
+        private final Component label;
+        private final AbstractButton clickTarget;
+
+        ModuleHeaderEntry(String moduleName, boolean collapsed, Runnable onToggle) {
+            super(moduleName, "");
+            this.label = Component.literal((collapsed ? "▶ " : "▼ ") + moduleName)
+                    .withStyle(ChatFormatting.AQUA, ChatFormatting.BOLD);
+            this.clickTarget = createHeaderClickTarget(this.label, onToggle);
         }
 
         @Override
@@ -467,17 +480,68 @@ public abstract class BaseConfigScreen extends Screen {
             int x = this.getX();
             int y = this.getY();
             int width = this.getWidth();
-            int textW = font.width(this.title);
+            this.clickTarget.setWidth(Math.max(40, width - 8));
+            renderWidgetAt(this.clickTarget, x + 4, y + 2, graphics, mouseX, mouseY, partialTick);
+
+            float textScale = 1.15f;
+            int scaledTextW = Math.round(font.width(this.label) * textScale);
             int centerX = x + width / 2;
             int lineY = y + 13;
-            graphics.fill(x + 4, lineY, centerX - textW / 2 - 6, lineY + 1, 0x668899AA);
-            graphics.fill(centerX + textW / 2 + 6, lineY, x + width - 4, lineY + 1, 0x668899AA);
-            graphics.centeredText(font, Component.literal(this.title).withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD), centerX, y + 9, 0xFFFFD54F);
+            int lineColor = isHovered ? 0xCC55FFFF : 0x8838BDF8;
+
+            graphics.fill(x + 4, lineY, centerX - scaledTextW / 2 - 8, lineY + 1, lineColor);
+            graphics.fill(centerX + scaledTextW / 2 + 8, lineY, x + width - 4, lineY + 1, lineColor);
+
+            graphics.pose().pushMatrix();
+            graphics.pose().translate((float) centerX, (float) (y + 8));
+            graphics.pose().scale(textScale, textScale);
+            graphics.centeredText(font, this.label, 0, 0, 0xFF55FFFF);
+            graphics.pose().popMatrix();
         }
 
         @Override
         public @NonNull List children() {
-            return Collections.emptyList();
+            return List.of(this.clickTarget);
+        }
+    }
+
+    private static class CategoryHeaderEntry extends ConfigEntry {
+        private final boolean collapsible;
+        private final Component label;
+        private final AbstractButton clickTarget;
+
+        CategoryHeaderEntry(String title, boolean collapsible, boolean collapsed, Runnable onToggle) {
+            super(title, "");
+            this.collapsible = collapsible;
+            String displayTitle = collapsible ? ((collapsed ? "▶ " : "▼ ") + title) : title;
+            this.label = Component.literal(displayTitle).withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD);
+            this.clickTarget = (collapsible && onToggle != null)
+                    ? createHeaderClickTarget(this.label, onToggle)
+                    : null;
+        }
+
+        @Override
+        public void extractContent(@NonNull GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean isHovered, float partialTick) {
+            Font font = Minecraft.getInstance().font;
+            int x = this.getX();
+            int y = this.getY();
+            int width = this.getWidth();
+            if (this.clickTarget != null) {
+                this.clickTarget.setWidth(Math.max(40, width - 8));
+                renderWidgetAt(this.clickTarget, x + 4, y + 2, graphics, mouseX, mouseY, partialTick);
+            }
+            int textW = font.width(this.label);
+            int centerX = x + width / 2;
+            int lineY = y + 13;
+            int lineColor = (this.collapsible && isHovered) ? 0xAA99AABB : 0x668899AA;
+            graphics.fill(x + 4, lineY, centerX - textW / 2 - 6, lineY + 1, lineColor);
+            graphics.fill(centerX + textW / 2 + 6, lineY, x + width - 4, lineY + 1, lineColor);
+            graphics.centeredText(font, this.label, centerX, y + 9, 0xFFFFD54F);
+        }
+
+        @Override
+        public @NonNull List children() {
+            return this.clickTarget != null ? List.of(this.clickTarget) : Collections.emptyList();
         }
     }
 

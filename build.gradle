@@ -80,6 +80,18 @@ subprojects {
             clientImplementation files(rootProject.project(':core').sourceSets.client.output)
         }
     }
+
+    def copyJarsTask = tasks.register('copyJarsToOut', Copy) {
+        from(layout.buildDirectory.dir('libs')) {
+            include '*.jar'
+            exclude '*-sources.jar', '*-dev.jar'
+        }
+        into(rootProject.layout.projectDirectory.dir('out'))
+    }
+
+    tasks.matching { it.name == 'build' }.configureEach {
+        finalizedBy(copyJarsTask)
+    }
 }
 
 evaluationDependsOnChildren()

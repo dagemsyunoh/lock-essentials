@@ -36,9 +36,10 @@ public class LockUnifiedConfigScreen extends BaseConfigScreen {
     protected void buildGroups() {
         this.groups.clear();
 
-        // 0. Unified Keybind & Core Behavior
+        // 0. Unified Keybind, Core Behavior & Resets
         ConfigGroup general = new ConfigGroup("General & Keybind");
         general.moduleName = "Lock's Core";
+        general.collapsible = false;
         general.add(keybind(
                 "Open Settings Key",
                 "Keybind used to open Lock's unified configuration screen",
@@ -56,6 +57,39 @@ public class LockUnifiedConfigScreen extends BaseConfigScreen {
                 v -> CoreConfig.INSTANCE.hideDisabledSubOptions = v,
                 () -> CORE_DEFAULTS.hideDisabledSubOptions
         ));
+        general.add(action(
+                "Reset All Settings",
+                "Restore every Lock's Essentials module and keybind back to default values",
+                "Reset All Config",
+                () -> {
+                    this.onResetAll();
+                    this.buildGroups();
+                    this.rebuildList();
+                }
+        ));
+        general.add(action(
+                "Reset Lock's Core",
+                "Restore Lock's Core keybind and inactive-option behavior back to defaults",
+                "Reset Lock's Core Config",
+                () -> {
+                    resetCoreOnly();
+                    this.buildGroups();
+                    this.rebuildList();
+                }
+        ));
+        for (LockConfigRegistry.ModuleConfigProvider provider : LockConfigRegistry.getProviders()) {
+            String modName = provider.getModuleName();
+            general.add(action(
+                    "Reset " + modName,
+                    "Restore all " + modName + " options and keybinds back to default values",
+                    "Reset" + modName + " Config",
+                    () -> {
+                        provider.onResetAll();
+                        this.buildGroups();
+                        this.rebuildList();
+                    }
+            ));
+        }
         this.groups.add(general);
 
         // Append groups from every installed mini-mod
@@ -77,16 +111,20 @@ public class LockUnifiedConfigScreen extends BaseConfigScreen {
         }
     }
 
-    @Override
-    protected void onResetAll() {
+    private void resetCoreOnly() {
         CoreConfig.INSTANCE = new CoreConfig();
-        for (LockConfigRegistry.ModuleConfigProvider provider : LockConfigRegistry.getProviders()) {
-            provider.onResetAll();
-        }
         if (LockCoreClient.openConfigKey != null) {
             LockCoreClient.openConfigKey.setKey(LockCoreClient.openConfigKey.getDefaultKey());
             KeyMapping.resetMapping();
             this.minecraft.options.save();
+        }
+    }
+
+    @Override
+    protected void onResetAll() {
+        resetCoreOnly();
+        for (LockConfigRegistry.ModuleConfigProvider provider : LockConfigRegistry.getProviders()) {
+            provider.onResetAll();
         }
     }
 

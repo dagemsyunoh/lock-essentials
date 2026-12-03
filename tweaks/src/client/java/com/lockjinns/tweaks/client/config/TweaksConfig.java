@@ -28,6 +28,12 @@ public class TweaksConfig {
     public int zoomIndicatorOffsetX = 0;
     public int zoomIndicatorOffsetY = 0;
 
+    // ==========================================
+    // 2. Fullbright
+    // ==========================================
+    public boolean fullbrightEnabled = false;
+    public int fullbrightGammaPercent = 1000; // 100% - 1500% (1000% = 10.0 gamma)
+
     public static void load() {
         if (Files.exists(CONFIG_PATH)) {
             try {
@@ -47,6 +53,9 @@ public class TweaksConfig {
         if (INSTANCE.zoomIndicatorAnchor == null) {
             INSTANCE.zoomIndicatorAnchor = ScreenAnchor.BOTTOM_CENTER;
         }
+        INSTANCE.fullbrightGammaPercent = INSTANCE.fullbrightGammaPercent <= 0
+                ? 1000
+                : Mth.clamp(INSTANCE.fullbrightGammaPercent, 100, 1500);
         save();
     }
 

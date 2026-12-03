@@ -15,8 +15,8 @@ public class CustomMountHealthHud {
             Identifier.withDefaultNamespace("hud/heart/vehicle_container");
     private static final Identifier VEHICLE_FULL =
             Identifier.fromNamespaceAndPath("lock-core", "hud/heart/vehicle_full");
-    private static final Identifier VEHICLE_HALF =
-            Identifier.fromNamespaceAndPath("lock-core", "hud/heart/vehicle_half");
+    private static final Identifier VEHICLE_HALF_MIRRORED =
+            Identifier.fromNamespaceAndPath("lock-core", "hud/heart/vehicle_half_mirrored");
 
     public static void render(GuiGraphicsExtractor graphics) {
         HudConfig cfg = HudConfig.INSTANCE;
@@ -90,7 +90,7 @@ public class CustomMountHealthHud {
                 if (slotStart + 1 < tierHp) {
                     graphics.blitSprite(RenderPipelines.GUI_TEXTURED, VEHICLE_FULL, x, baseY, 9, 9);
                 } else if (slotStart < tierHp) {
-                    graphics.blitSprite(RenderPipelines.GUI_TEXTURED, VEHICLE_HALF, x, baseY, 9, 9);
+                    graphics.blitSprite(RenderPipelines.GUI_TEXTURED, VEHICLE_HALF_MIRRORED, x, baseY, 9, 9);
                 }
             }
         }
@@ -118,7 +118,7 @@ public class CustomMountHealthHud {
                 if (hpStart + 1 < currentHp) {
                     graphics.blitSprite(RenderPipelines.GUI_TEXTURED, VEHICLE_FULL, x, y, 9, 9);
                 } else if (hpStart < currentHp) {
-                    graphics.blitSprite(RenderPipelines.GUI_TEXTURED, VEHICLE_HALF, x, y, 9, 9);
+                    graphics.blitSprite(RenderPipelines.GUI_TEXTURED, VEHICLE_HALF_MIRRORED, x, y, 9, 9);
                 }
             }
         }
