@@ -7,7 +7,7 @@ allprojects {
     apply plugin: 'net.fabricmc.fabric-loom'
     apply plugin: 'maven-publish'
 
-    version = rootProject.version
+    version = "${rootProject.version}+mc${rootProject.minecraft_version}"
     group = rootProject.group
 
     repositories {

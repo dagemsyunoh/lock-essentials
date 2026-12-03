@@ -22,39 +22,43 @@ menu into a single bundled mod.
 
 ### Lock's Core (`lock-core`)
 
-* **General & Keybinds:** Unified collapsible settings screen with real-time search, separated **General** and
-  **Keybinds** categories, alphabetical module/category sorting, session-persistent collapsed states, confirmation
-  popups for global and per-module resets, inactive sub-option visibility modes, cross-module HUD anchor clearance, and
-  shared rendering helpers.
+* **General:** Unified collapsible settings screen with real-time search, global and per-module reset controls with
+  confirmation popups, inactive sub-option visibility modes, cross-module HUD anchor clearance, and shared rendering
+  helpers.
+* **Keybinds:** Centralized keybind management for opening the unified configuration screen and configuring hotkeys
+  across all installed modules.
 
 ### Lock's HUD (`lock-hud`)
 
-* **Experience & Locator Bar:** Persistent XP bar and level display (configurable between **Custom** tiny numbers and
-  **Vanilla** font), locator waypoint icons with player heads, and freezing/burning hazard outlines.
-* **Health Points:** Tiered single-row health hearts with overflow multipliers, golden absorption overlays,
-  status-effect heart coloring, and numeric HP readouts.
-* **Hunger & Saturation:** Custom hunger bar with saturation overlays, held food restoration previews, and numeric
-  hunger/saturation readouts.
-* **Mount Health:** Right-to-left custom mount hearts supporting single-row multiplier stacking or multi-row display
-  with numeric HP readouts.
 * **Armor & Toughness:** Tiered single-row armor and toughness shields with material-based armor coloring, overflow
   multiplier badges, empty toughness hiding, and numeric values.
 * **Bedrock Paperdoll:** Scalable 3D player model HUD widget with action-only visibility (sprinting, sneaking, swimming,
   gliding) and customizable screen anchor/offsets.
 * **Equipment & Durability:** Live gear tracker for equipped armor, held tools, totems, and ammo with icon-only,
   percentage, or current/max modes and color-coded status.
-* **Notification Warnings:** Configurable threshold alerts and repeat intervals for low equipment durability and filling
-  inventory slots.
+* **Experience & Locator Bar:** Persistent XP bar and level display (configurable between **Custom** tiny numbers and
+  **Vanilla** font), locator waypoint icons with player heads, and freezing/burning hazard outlines.
+* **Health Points:** Tiered single-row health hearts with overflow multipliers, golden absorption overlays,
+  status-effect heart coloring, and numeric HP readouts.
 * **Held Item Tooltip:** Hotbar item detail popups with extended Shulker Box icon grids, slot fill bars, bundle
   previews, food/effect summaries, and tool-durability-tick filtering.
-* **Status Effects:** Anchorable active status effect cards featuring shrinking timer bars, `MM:SS` countdown text, or
-  both.
+* **Hunger & Saturation:** Custom hunger bar with saturation overlays, held food restoration previews, and numeric
+  hunger/saturation readouts.
 * **Item Pickup Notifier:** Customizable HUD feed of recently collected items with duplicate stacking and anchor/offset
   controls.
+* **Mount Health:** Right-to-left custom mount hearts supporting single-row multiplier stacking or multi-row display
+  with numeric HP readouts.
+* **Notification Warnings:** Configurable threshold alerts and repeat intervals for low equipment durability and filling
+  inventory slots.
+* **Status Effects:** Anchorable active status effect cards featuring shrinking timer bars, `MM:SS` countdown text, or
+  both.
+* **Target Block/Entity Information:** Inspects targeted blocks (harvest tool check, Chiseled Bookshelf slot grids,
+  exact GUI layouts and live fuel/brew gauges for ≤9-slot containers, merged Large Chest/container stacks with
+  ellipsis overflow, Lectern pages, Jukeboxes, Decorated/Flower Pots, Redstone states/delays/modes, and merged Piston
+  Heads) and entities (HP bar or hearts, hostility colors, armor, effects) alongside customizable 3D entity portrait
+  calibration.
 * **World Info Panel:** Displays block coordinates, biome, 8-point cardinal direction, world day counter, and 24-hour
   clock with optional item-carrying requirements.
-* **Target Block/Entity Information:** Inspects targeted blocks (with harvest tool check) and entities (HP bar or
-  hearts, hostility colors, armor, effects) alongside customizable 3D entity portrait calibration.
 
 ### Lock's Inventory (`lock-inventory`)
 

@@ -148,6 +148,10 @@ public class HudConfig {
     public boolean targetInfoEnabled = true;
     public boolean targetShowBlocks = true;
     public boolean targetShowHarvestTool = true;
+    public BlockContentsDisplayMode targetBlockContentsMode = BlockContentsDisplayMode.BOTH;
+    public boolean targetSmallContainerExactLayout = true;
+    public ChiseledBookshelfDisplayMode targetChiseledBookshelfMode = ChiseledBookshelfDisplayMode.ALL_SLOTS;
+    public int targetContainerMaxSlots = 9;
     public boolean targetShowModName = true;
     public boolean targetShowEntities = true;
     public boolean targetEntityUseHearts = false;
@@ -177,6 +181,13 @@ public class HudConfig {
         INSTANCE.pickupScale = clampScale(INSTANCE.pickupScale);
         INSTANCE.infoPanelScale = clampScale(INSTANCE.infoPanelScale);
         INSTANCE.targetInfoScale = clampScale(INSTANCE.targetInfoScale);
+        if (INSTANCE.targetBlockContentsMode == null) {
+            INSTANCE.targetBlockContentsMode = BlockContentsDisplayMode.BOTH;
+        }
+        if (INSTANCE.targetChiseledBookshelfMode == null) {
+            INSTANCE.targetChiseledBookshelfMode = ChiseledBookshelfDisplayMode.ALL_SLOTS;
+        }
+        INSTANCE.targetContainerMaxSlots = Mth.clamp(INSTANCE.targetContainerMaxSlots, 0, 54);
         save();
     }
 
