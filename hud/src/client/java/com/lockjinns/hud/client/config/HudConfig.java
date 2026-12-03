@@ -3,7 +3,6 @@ package com.lockjinns.hud.client.config;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.lockjinns.core.config.ScreenAnchor;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.util.Mth;
 
 import java.io.IOException;
@@ -12,7 +11,7 @@ import java.nio.file.Path;
 
 public class HudConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-    private static final Path CONFIG_PATH = FabricLoader.getInstance().getConfigDir().resolve("lock-hud.json");
+    private static final Path CONFIG_PATH = com.lockjinns.core.config.LockConfigRegistry.getConfigFile("lock-hud.json");
 
     public static HudConfig INSTANCE = new HudConfig();
 

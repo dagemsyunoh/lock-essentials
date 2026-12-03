@@ -2,7 +2,6 @@ package com.lockjinns.overlays.client.config;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
-import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.util.Mth;
 
 import java.io.IOException;
@@ -11,7 +10,7 @@ import java.nio.file.Path;
 
 public class OverlaysConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-    private static final Path CONFIG_PATH = FabricLoader.getInstance().getConfigDir().resolve("lock-overlays.json");
+    private static final Path CONFIG_PATH = com.lockjinns.core.config.LockConfigRegistry.getConfigFile("lock-overlays.json");
 
     public static OverlaysConfig INSTANCE = new OverlaysConfig();
 

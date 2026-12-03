@@ -1,0 +1,197 @@
+package com.lockjinns.tweaks.client.config;
+
+import com.google.gson.Gson;
+import com.lockjinns.core.config.BaseConfigScreen;
+import com.lockjinns.core.config.LockConfigRegistry;
+import com.lockjinns.tweaks.client.LockTweaksClient;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.network.chat.Component;
+
+import java.util.List;
+
+public class TweaksConfigScreen extends BaseConfigScreen {
+    public static final LockConfigRegistry.ModuleConfigProvider PROVIDER = new LockConfigRegistry.ModuleConfigProvider() {
+        @Override
+        public String getModuleName() {
+            return "Lock's Tweaks";
+        }
+
+        @Override
+        public void buildGroups(BaseConfigScreen screen, List<ConfigGroup> outGroups) {
+            appendGroups(screen, outGroups);
+        }
+
+        @Override
+        public void onSave() {
+            TweaksConfig.save();
+        }
+
+        @Override
+        public void onResetAll() {
+            TweaksConfig.INSTANCE = new TweaksConfig();
+            boolean changed = false;
+            for (KeyMapping mapping : new KeyMapping[]{
+                    LockTweaksClient.zoomKey,
+                    LockTweaksClient.zoomOutKey,
+                    LockTweaksClient.zoomInKey
+            }) {
+                if (mapping != null) {
+                    mapping.setKey(mapping.getDefaultKey());
+                    changed = true;
+                }
+            }
+            if (changed) {
+                KeyMapping.resetMapping();
+                Minecraft.getInstance().options.save();
+            }
+        }
+
+        @Override
+        public String createSnapshot() {
+            String zKey = LockTweaksClient.zoomKey != null ? LockTweaksClient.zoomKey.saveString() : "";
+            String outKey = LockTweaksClient.zoomOutKey != null ? LockTweaksClient.zoomOutKey.saveString() : "";
+            String inKey = LockTweaksClient.zoomInKey != null ? LockTweaksClient.zoomInKey.saveString() : "";
+            return zKey + "|" + outKey + "|" + inKey + "\n" + SNAPSHOT_GSON.toJson(TweaksConfig.INSTANCE);
+        }
+
+        @Override
+        public void restoreSnapshot(String snapshot) {
+            if (snapshot == null) return;
+            int nl = snapshot.indexOf('\n');
+            String keysPart = nl >= 0 ? snapshot.substring(0, nl) : "";
+            String json = nl >= 0 ? snapshot.substring(nl + 1) : snapshot;
+            try {
+                TweaksConfig restored = SNAPSHOT_GSON.fromJson(json, TweaksConfig.class);
+                if (restored != null) {
+                    TweaksConfig.INSTANCE = restored;
+                }
+            } catch (Exception ignored) {
+            }
+            String[] keys = keysPart.split("\\|", -1);
+            KeyMapping[] mappings = {
+                    LockTweaksClient.zoomKey,
+                    LockTweaksClient.zoomOutKey,
+                    LockTweaksClient.zoomInKey
+            };
+            boolean changed = false;
+            for (int i = 0; i < mappings.length && i < keys.length; i++) {
+                if (mappings[i] != null && !keys[i].isEmpty()) {
+                    try {
+                        mappings[i].setKey(InputConstants.getKey(keys[i]));
+                        changed = true;
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+            if (changed) {
+                KeyMapping.resetMapping();
+                Minecraft.getInstance().options.save();
+            }
+        }
+    };
+    private static final Gson SNAPSHOT_GSON = new Gson();
+    private static final TweaksConfig DEFAULTS = new TweaksConfig();
+    private final String initialSnapshotJson;
+
+    public TweaksConfigScreen(Screen parent) {
+        super(Component.literal("Lock's Tweaks Settings"), parent);
+        this.initialSnapshotJson = PROVIDER.createSnapshot();
+    }
+
+    public static void appendGroups(BaseConfigScreen screen, List<ConfigGroup> outGroups) {
+        TweaksConfig cfg = TweaksConfig.INSTANCE;
+
+        ConfigGroup zoom = new ConfigGroup("Camera Zoom");
+        zoom.add(screen.toggle(
+                "Camera Zoom",
+                "Hold the Zoom key (default Z) to zoom in your camera view",
+                () -> cfg.zoomEnabled,
+                v -> cfg.zoomEnabled = v,
+                () -> DEFAULTS.zoomEnabled
+        ));
+        zoom.add(screen.enumCycle(
+                "Zoom Multiplier",
+                "Default zoom magnification level (x2, x4, x8, x16)",
+                ZoomLevel.values(),
+                ZoomLevel::getDisplayName,
+                () -> cfg.zoomDefaultLevel,
+                v -> cfg.zoomDefaultLevel = v,
+                () -> DEFAULTS.zoomDefaultLevel
+        ).dependsOn(() -> cfg.zoomEnabled));
+        zoom.add(screen.toggle(
+                "Scroll Wheel Adjust",
+                "Use the mouse scroll wheel while zooming to adjust magnification dynamically",
+                () -> cfg.zoomScrollAdjust,
+                v -> cfg.zoomScrollAdjust = v,
+                () -> DEFAULTS.zoomScrollAdjust
+        ).dependsOn(() -> cfg.zoomEnabled));
+        zoom.add(screen.toggle(
+                "Smooth Camera While Zooming",
+                "Enables cinematic smooth mouse movement while zoomed in",
+                () -> cfg.zoomSmoothCamera,
+                v -> cfg.zoomSmoothCamera = v,
+                () -> DEFAULTS.zoomSmoothCamera
+        ).dependsOn(() -> cfg.zoomEnabled));
+        zoom.add(screen.toggle(
+                "Show Zoom Multiplier",
+                "Displays the active zoom magnification badge on your HUD while zooming",
+                () -> cfg.zoomShowIndicator,
+                v -> cfg.zoomShowIndicator = v,
+                () -> DEFAULTS.zoomShowIndicator
+        ).dependsOn(() -> cfg.zoomEnabled));
+        zoom.add(screen.scaleSlider(
+                "Indicator Scale",
+                "Scales the zoom multiplier badge from 50% to 200%",
+                50,
+                200,
+                () -> cfg.zoomIndicatorScale,
+                v -> cfg.zoomIndicatorScale = v,
+                () -> DEFAULTS.zoomIndicatorScale
+        ).dependsOn(() -> cfg.zoomEnabled && cfg.zoomShowIndicator));
+        zoom.add(screen.anchor(
+                "Screen corner or edge anchor for the zoom multiplier badge",
+                () -> cfg.zoomIndicatorAnchor,
+                v -> cfg.zoomIndicatorAnchor = v,
+                () -> DEFAULTS.zoomIndicatorAnchor
+        ).dependsOn(() -> cfg.zoomEnabled && cfg.zoomShowIndicator));
+        zoom.add(screen.offset(
+                "X Offset",
+                "Horizontal pixel offset from anchor",
+                () -> cfg.zoomIndicatorOffsetX,
+                v -> cfg.zoomIndicatorOffsetX = v,
+                () -> DEFAULTS.zoomIndicatorOffsetX
+        ).dependsOn(() -> cfg.zoomEnabled && cfg.zoomShowIndicator));
+        zoom.add(screen.offset(
+                "Y Offset",
+                "Vertical pixel offset from anchor",
+                () -> cfg.zoomIndicatorOffsetY,
+                v -> cfg.zoomIndicatorOffsetY = v,
+                () -> DEFAULTS.zoomIndicatorOffsetY
+        ).dependsOn(() -> cfg.zoomEnabled && cfg.zoomShowIndicator));
+        outGroups.add(zoom);
+    }
+
+    @Override
+    protected void buildGroups() {
+        this.groups.clear();
+        appendGroups(this, this.groups);
+    }
+
+    @Override
+    protected void onCancel() {
+        PROVIDER.restoreSnapshot(this.initialSnapshotJson);
+    }
+
+    @Override
+    protected void onResetAll() {
+        PROVIDER.onResetAll();
+    }
+
+    @Override
+    protected void onSave() {
+        PROVIDER.onSave();
+    }
+}

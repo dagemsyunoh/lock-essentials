@@ -1,6 +1,7 @@
 package com.lockjinns.hud.client.hud;
 
 import com.lockjinns.core.config.ScreenAnchor;
+import com.lockjinns.core.render.HudClearanceRegistry;
 import com.lockjinns.hud.client.config.HudConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
@@ -39,6 +40,13 @@ public class HudLayoutManager {
      * stacking elements that share the same HudAnchor without overlapping.
      */
     public static int resolveStackedY(Module self, ScreenAnchor anchor, int screenHeight, int selfHeight, int userOffsetY) {
+        String sourceId = "lock-hud:" + self.name();
+        if (selfHeight > 0) {
+            HudClearanceRegistry.claim(anchor, sourceId, selfHeight + GAP);
+        } else {
+            HudClearanceRegistry.clear(sourceId);
+        }
+
         int baseY = anchor.resolveY(screenHeight, selfHeight, userOffsetY);
         int targetY = baseY;
 
@@ -51,7 +59,7 @@ public class HudLayoutManager {
                     || anchor == ScreenAnchor.BOTTOM_CENTER
                     || anchor == ScreenAnchor.BOTTOM_RIGHT;
 
-            int accumulatedShift = 0;
+            int accumulatedShift = HudClearanceRegistry.getExternalOffset(anchor, "lock-hud:");
             for (Module other : PRIORITY_ORDER) {
                 if (other == self) break;
                 if (getModuleAnchor(other, cfg) != anchor) continue;
@@ -90,6 +98,7 @@ public class HudLayoutManager {
     public static void resetModule(Module self) {
         SMOOTHED_Y.remove(self);
         LAST_FRAME_MS.remove(self);
+        HudClearanceRegistry.clear("lock-hud:" + self.name());
     }
 
     private static ScreenAnchor getModuleAnchor(Module module, HudConfig cfg) {
@@ -114,7 +123,7 @@ public class HudLayoutManager {
                 yield boxSize + (showText ? 10 : 0);
             }
             case PAPERDOLL -> {
-                if (!cfg.paperdollEnabled || !PaperdollHud.isHidden(player)) yield 0;
+                if (!cfg.paperdollEnabled || PaperdollHud.isHidden(player)) yield 0;
                 float scale = Mth.clamp(cfg.paperdollScale / 100.0f, 0.5f, 2.0f);
                 yield Math.max(26, Math.round(52 * scale));
             }

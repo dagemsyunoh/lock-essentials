@@ -129,6 +129,42 @@ public class NumberRenderer {
     }
 
     /**
+     * Returns pixel width of a 1-decimal multiplier string like "4.0x" rendered by drawTinyDecimalMultiplier.
+     */
+    public static int getTinyDecimalMultiplierWidth(double multiplier) {
+        int tenths = (int) Math.round(Math.max(0.0, multiplier) * 10.0);
+        String wholeStr = String.valueOf(tenths / 10);
+        // whole digits (4px each) + 1px dot + 1px gap + tenths digit (4px) + 3px 'x'
+        return wholeStr.length() * 4 + 9;
+    }
+
+    /**
+     * Draws a 1-decimal multiplier (e.g., "4.0x") left-aligned starting at startX using tiny_numbers.png.
+     */
+    public static void drawTinyDecimalMultiplier(GuiGraphicsExtractor graphics, int startX, int posY, double multiplier, int textColor) {
+        ensureTextureDimensions();
+
+        int tenths = (int) Math.round(Math.max(0.0, multiplier) * 10.0);
+        String wholeStr = String.valueOf(tenths / 10);
+        int fracDigit = tenths % 10;
+        int opaqueColor = ARGB.opaque(textColor);
+
+        int cursorX = drawDigitString(graphics, startX, posY, wholeStr, opaqueColor);
+
+        // Crisp 1x1 decimal dot aligned to bottom baseline with 1px black outline
+        drawPixelWithOutline(graphics, cursorX, posY + 4, opaqueColor, 0xFF000000);
+        graphics.fill(cursorX, posY + 4, cursorX + 1, posY + 5, opaqueColor);
+        cursorX += 2;
+
+        // Tenths digit
+        drawBorderedSprite(graphics, cursorX, posY, 5 * fracDigit, 0, opaqueColor);
+        cursorX += 4;
+
+        // 'x' character at UV (0, 7)
+        drawBorderedSprite(graphics, cursorX, posY, 0, 7, opaqueColor);
+    }
+
+    /**
      * Draws a tiny fraction (e.g. "36/20" or "25/35") right-aligned to rightEdgeX using tiny_numbers.png digits
      * and a crisp 3x3 pixel-art '/' aligned to the bottom baseline with a 1px black outline.
      */

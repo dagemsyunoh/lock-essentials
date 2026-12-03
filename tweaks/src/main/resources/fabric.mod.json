@@ -14,6 +14,12 @@
       "com.lockjinns.tweaks.client.LockTweaksClient"
     ]
   },
+  "mixins": [
+    {
+      "config": "lock-tweaks.client.mixins.json",
+      "environment": "client"
+    }
+  ],
   "depends": {
     "fabricloader": ">=0.20.1",
     "minecraft": "~26.3",

@@ -1,5 +1,6 @@
 package com.lockjinns.hud.client.hud;
 
+import com.lockjinns.core.render.HudClearanceRegistry;
 import com.lockjinns.core.render.RenderUtils;
 import com.lockjinns.hud.client.config.HudConfig;
 import com.mojang.blaze3d.platform.NativeImage;
@@ -114,7 +115,7 @@ public class HeldItemTooltipHud {
             ItemStack currentHeld = player.getMainHandItem();
 
             boolean slotChanged = (currentSlot != lastSelectedSlot);
-            boolean itemChanged = !ItemStack.isSameItemSameComponents(currentHeld, lastHeldStack);
+            boolean itemChanged = !isSameTooltipItem(currentHeld, lastHeldStack);
 
             if (slotChanged || itemChanged) {
                 lastSelectedSlot = currentSlot;
@@ -130,6 +131,17 @@ public class HeldItemTooltipHud {
         } else {
             tooltipTicks = 0;
         }
+    }
+
+    private static boolean isSameTooltipItem(ItemStack a, ItemStack b) {
+        if (a.isEmpty() && b.isEmpty()) return true;
+        if (a.isEmpty() || b.isEmpty()) return false;
+        if (!a.is(b.getItem())) return false;
+        ItemStack copyA = a.copy();
+        ItemStack copyB = b.copy();
+        copyA.remove(DataComponents.DAMAGE);
+        copyB.remove(DataComponents.DAMAGE);
+        return ItemStack.isSameItemSameComponents(copyA, copyB);
     }
 
     private static void populateHeldTooltip(Minecraft mc, LocalPlayer player, ItemStack stack) {
@@ -470,9 +482,10 @@ public class HeldItemTooltipHud {
         lastTooltipTopY = Math.round(pivotY - scaledBoxH);
     }
     static int computeHotbarClearanceY(Minecraft mc, HudConfig cfg, int screenHeight) {
+        int extraClearance = HudClearanceRegistry.getTotalOffset(com.lockjinns.core.config.ScreenAnchor.BOTTOM_CENTER);
         LocalPlayer player = mc.player;
         if (player == null) {
-            return screenHeight - 28;
+            return screenHeight - 28 - extraClearance;
         }
         boolean hasSurvivalStatusBars = (mc.gameMode != null && mc.gameMode.canHurtPlayer())
                 && (cfg.healthEnabled || cfg.armorEnabled || cfg.hungerEnabled);
@@ -481,11 +494,11 @@ public class HeldItemTooltipHud {
                 || (cfg.alwaysShowLocator && player.connection.getWaypointManager().hasWaypoints())
                 || (player.jumpableVehicle() != null && player.getJumpRidingScale() > 0.0f);
         if (hasSurvivalStatusBars) {
-            return screenHeight - 58 - HudBarState.getExtraBarLift();
+            return screenHeight - 58 - HudBarState.getExtraBarLift() - extraClearance;
         } else if (hasContextualBar) {
-            return screenHeight - 38;
+            return screenHeight - 38 - extraClearance;
         } else {
-            return screenHeight - 28;
+            return screenHeight - 28 - extraClearance;
         }
     }
     private static final java.util.Map<String, Identifier> COLORED_HEART_CACHE = new java.util.HashMap<>();

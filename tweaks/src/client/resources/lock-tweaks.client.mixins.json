@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "package": "com.lockjinns.tweaks.client.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "GameRendererZoomMixin",
+    "MouseHandlerZoomMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

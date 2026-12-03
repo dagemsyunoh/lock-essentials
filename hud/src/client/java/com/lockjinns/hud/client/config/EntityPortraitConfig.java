@@ -3,7 +3,7 @@ package com.lockjinns.hud.client.config;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.google.gson.reflect.TypeToken;
-import net.fabricmc.loader.api.FabricLoader;
+import com.lockjinns.core.config.LockConfigRegistry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.LivingEntity;
@@ -16,15 +16,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
 
-@SuppressWarnings({"rawtypes", "unchecked"})
 public class EntityPortraitConfig {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
-    private static final Path CONFIG_PATH = FabricLoader.getInstance()
-            .getConfigDir()
-            .resolve("lock-hud-portraits.json");
-    private static final Path GROUPS_PATH = FabricLoader.getInstance()
-            .getConfigDir()
-            .resolve("lock-hud-portrait-groups.json");
+    private static final Path CONFIG_PATH = LockConfigRegistry.getConfigFile("lock-hud-portraits.json");
+    private static final Path GROUPS_PATH = LockConfigRegistry.getConfigFile("lock-hud-portrait-groups.json");
 
     public static class PortraitOverride {
         public float scale = 1.0f;
@@ -153,7 +148,7 @@ public class EntityPortraitConfig {
         return null;
     }
 
-    public static void saveCategory(String name, List memberKeys) {
+    public static void saveCategory(String name, List<String> memberKeys) {
         if (memberKeys == null) return;
         String cleanName = (name == null || name.trim().isEmpty()) ? "Custom Group" : name.trim();
         CustomCategory existing = null;
@@ -169,10 +164,10 @@ public class EntityPortraitConfig {
         if (existing != null && existing.keys != null && !existing.keys.isEmpty()) {
             categoryTemplate = getOrCreate(existing.keys.getFirst()).copy();
         } else if (!memberKeys.isEmpty()) {
-            categoryTemplate = getOrCreate((String) memberKeys.getFirst()).copy();
+            categoryTemplate = getOrCreate(memberKeys.getFirst()).copy();
         }
 
-        List uniqueKeys = new ArrayList(new LinkedHashSet(memberKeys));
+        List<String> uniqueKeys = new ArrayList<>(new LinkedHashSet<>(memberKeys));
         if (existing != null) {
             existing.keys = uniqueKeys;
         } else {

@@ -1,16 +1,43 @@
 package com.lockjinns.core.config;
 
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
 public final class LockConfigRegistry {
+    public static final String CONFIG_FOLDER_NAME = "Lock's Configs";
+
     private static final List<ModuleConfigProvider> PROVIDERS = new ArrayList<>();
     private static final List<KeybindSpec> KEYBINDS = new ArrayList<>();
 
     private LockConfigRegistry() {
+    }
+
+    public static Path getConfigDir() {
+        return FabricLoader.getInstance()
+                .getConfigDir()
+                .resolve(CONFIG_FOLDER_NAME);
+    }
+
+    public static Path getConfigFile(String fileName) {
+        Path dir = getConfigDir();
+        Path target = dir.resolve(fileName);
+        Path legacy = FabricLoader.getInstance()
+                .getConfigDir()
+                .resolve(fileName);
+        if (!Files.exists(target) && Files.exists(legacy)) {
+            try {
+                Files.createDirectories(dir);
+                Files.move(legacy, target);
+            } catch (Exception ignored) {
+            }
+        }
+        return target;
     }
 
     public static void register(ModuleConfigProvider provider) {
