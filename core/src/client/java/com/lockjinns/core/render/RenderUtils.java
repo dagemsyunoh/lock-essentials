@@ -317,7 +317,7 @@ public class RenderUtils {
     public static boolean isUntranslatedKey(String name, String rawKey) {
         return name == null
                 || name.isEmpty()
-                || (rawKey != null && name.equals(rawKey))
+                || name.equals(rawKey)
                 || name.startsWith("block.")
                 || name.startsWith("item.")
                 || name.startsWith("entity.")

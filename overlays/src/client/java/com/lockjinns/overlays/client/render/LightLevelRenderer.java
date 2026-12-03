@@ -102,7 +102,7 @@ public class LightLevelRenderer {
         }
 
         BlockPos origin = player.blockPosition();
-        int maxRenderBlocks = (mc.options != null) ? Math.max(24, mc.options.getEffectiveRenderDistance() * 16) : 192;
+        int maxRenderBlocks = Math.max(24, mc.options.getEffectiveRenderDistance() * 16);
         int range = Mth.clamp(cfg.lightOverlayRange, 24, maxRenderBlocks);
         int rangeSq = range * range;
         long now = System.currentTimeMillis();
@@ -200,9 +200,7 @@ public class LightLevelRenderer {
                         CachedSection cached = SECTION_CACHE.get(SectionPos.asLong(sx, sy, sz));
                         if (cached == null || cached.spots().isEmpty()) continue;
 
-                        List<LightSpot> spots = cached.spots();
-                        for (int i = 0; i < spots.size(); i++) {
-                            LightSpot spot = spots.get(i);
+                        for (LightSpot spot : cached.spots()) {
                             int dx = spot.x() - origin.getX();
                             int dy = (int) spot.y() - origin.getY();
                             int dz = spot.z() - origin.getZ();
@@ -225,7 +223,7 @@ public class LightLevelRenderer {
         poseStack.popPose();
     }
 
-    private static List scanSection(ClientLevel level, int secX, int secY, int secZ, SafeBlocksMode safeMode) {
+    private static List<LightSpot> scanSection(ClientLevel level, int secX, int secY, int secZ, SafeBlocksMode safeMode) {
         LevelChunk chunk = (LevelChunk) level.getChunk(secX, secZ, ChunkStatus.FULL, false);
         if (chunk == null) return Collections.emptyList();
         int sectionIndex = level.getSectionIndexFromSectionY(secY);
@@ -238,7 +236,7 @@ public class LightLevelRenderer {
         int baseX = secX << 4;
         int baseY = secY << 4;
         int baseZ = secZ << 4;
-        List result = null;
+        List<LightSpot> result = null;
         BlockPos.MutableBlockPos floorPos = new BlockPos.MutableBlockPos();
         BlockPos.MutableBlockPos spawnPos = new BlockPos.MutableBlockPos();
         BlockPos.MutableBlockPos abovePos = new BlockPos.MutableBlockPos();
@@ -267,7 +265,7 @@ public class LightLevelRenderer {
                         if (safeMode != SafeBlocksMode.ALL_SAFE) {
                             continue;
                         }
-                        if (floorState.is(Blocks.BARRIER) || !isExposedSurface(level, floorPos, floorState, spawnPos, spawnState)) {
+                        if (floorState.is(Blocks.BARRIER) || !isExposedSurface(level, spawnPos, spawnState)) {
                             continue;
                         }
                     }
@@ -313,7 +311,6 @@ public class LightLevelRenderer {
 
     private static boolean isExposedSurface(
             ClientLevel level,
-            BlockPos floorPos, BlockState floorState,
             BlockPos spawnPos, BlockState spawnState
     ) {
         return !spawnState.isFaceSturdy(level, spawnPos, Direction.DOWN);

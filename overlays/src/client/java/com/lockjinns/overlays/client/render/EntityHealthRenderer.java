@@ -121,7 +121,7 @@ public class EntityHealthRenderer {
         // Tiny fraction in header when in Hearts mode
         if (showHeaderNumeric) {
             float headerFracX = headerStartX + scaledNameW + 3.0f;
-            submitTinyFraction(poseStack, collector, headerFracX, textY, displayHp, displayMaxHp, textScale, 0xFFFFFFFF, lightCoords);
+            submitTinyFraction(poseStack, collector, headerFracX, textY, displayHp, displayMaxHp, textScale, lightCoords);
         }
 
         // Armor icon + text
@@ -261,12 +261,12 @@ public class EntityHealthRenderer {
             float absW = Math.max(2.0f, trackW * Mth.clamp(absorption / maxHp, 0.0f, 1.0f));
             submitColorQuad(poseStack, collector, barX + 1.0f, barY + barH - 2.0f, absW, 1.0f, 0xFFFFD54F, lightCoords, 0.014f);
         }
-// Centered tiny fraction
+        // Centered tiny fraction
         if (cfg.entityHealthNumericText) {
             float numScale = 0.55f;
             float scaledFracW = fracW * numScale;
             float fracLeftX = barX + (barW - scaledFracW) / 2.0f;
-            submitTinyFraction(poseStack, collector, fracLeftX, barY + 2.0f, displayHp, displayMaxHp, numScale, 0xFFFFFFFF, lightCoords);
+            submitTinyFraction(poseStack, collector, fracLeftX, barY + 2.0f, displayHp, displayMaxHp, numScale, lightCoords);
         }
     }
 
@@ -278,30 +278,40 @@ public class EntityHealthRenderer {
             int current,
             int max,
             float scale,
-            int color,
             int lightCoords
     ) {
         String numStr = String.valueOf(Math.max(0, current));
         String denStr = String.valueOf(Math.max(0, max));
-        float cursorX = leftX;
-        for (int i = 0; i != numStr.length(); i++) {
-            int digit = numStr.charAt(i) - '0';
-            submitTinySprite3D(poseStack, collector, cursorX, y, 5 * digit, 0, scale, color, lightCoords, 0.018f);
-            cursorX += 4.0f * scale;
-        }
+        int color = 0xFFFFFFFF;
+        float cursorX = submitDigits3D(poseStack, collector, leftX, y, numStr, scale, color, lightCoords);
 
         // Crisp 3x3 pixel-art '/' aligned to bottom baseline with 1px black outline
         float slashY = y + 2.0f * scale;
-        submitOutlinedPixel3D(poseStack, collector, cursorX + 2.0f * scale, slashY, scale, color, lightCoords, 0.018f);
-        submitOutlinedPixel3D(poseStack, collector, cursorX + 1.0f * scale, slashY + 1.0f * scale, scale, color, lightCoords, 0.018f);
-        submitOutlinedPixel3D(poseStack, collector, cursorX, slashY + 2.0f * scale, scale, color, lightCoords, 0.018f);
+        submitOutlinedPixel3D(poseStack, collector, cursorX + 2.0f * scale, slashY, scale, color, lightCoords);
+        submitOutlinedPixel3D(poseStack, collector, cursorX + scale, slashY + scale, scale, color, lightCoords);
+        submitOutlinedPixel3D(poseStack, collector, cursorX, slashY + 2.0f * scale, scale, color, lightCoords);
         cursorX += 4.0f * scale;
 
-        for (int i = 0; i != denStr.length(); i++) {
-            int digit = denStr.charAt(i) - '0';
+        submitDigits3D(poseStack, collector, cursorX, y, denStr, scale, color, lightCoords);
+    }
+
+    private static float submitDigits3D(
+            PoseStack poseStack,
+            SubmitNodeCollector collector,
+            float startX,
+            float y,
+            String digits,
+            float scale,
+            int color,
+            int lightCoords
+    ) {
+        float cursorX = startX;
+        for (int i = 0; i != digits.length(); i++) {
+            int digit = digits.charAt(i) - '0';
             submitTinySprite3D(poseStack, collector, cursorX, y, 5 * digit, 0, scale, color, lightCoords, 0.018f);
             cursorX += 4.0f * scale;
         }
+        return cursorX;
     }
 
     private static void submitOutlinedPixel3D(
@@ -311,10 +321,10 @@ public class EntityHealthRenderer {
             float py,
             float scale,
             int color,
-            int lightCoords,
-            float zOffset
+            int lightCoords
     ) {
         int outline = 0xFF000000;
+        float zOffset = 0.018f;
         submitColorQuad(poseStack, collector, px - scale, py, scale, scale, outline, lightCoords, zOffset);
         submitColorQuad(poseStack, collector, px + scale, py, scale, scale, outline, lightCoords, zOffset);
         submitColorQuad(poseStack, collector, px, py - scale, scale, scale, outline, lightCoords, zOffset);
