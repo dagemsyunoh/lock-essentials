@@ -2,6 +2,8 @@ package com.lockjinns.hud.client;
 
 import com.lockjinns.core.config.LockConfigRegistry;
 import com.lockjinns.core.config.ScreenAnchor;
+import com.lockjinns.core.render.HudClearanceRegistry;
+import com.lockjinns.core.render.NumberRenderer;
 import com.lockjinns.hud.client.config.HudConfig;
 import com.lockjinns.hud.client.config.HudConfigScreen;
 import com.lockjinns.hud.client.hud.*;
@@ -267,42 +269,53 @@ public class LockHudClient implements ClientModInitializer {
 
         // Stage 1: Base contextual bar (Jump Bar / Locator background / Vanilla fallback)
         HudElementRegistry.replaceElement(VanillaHudElements.INFO_BAR, original -> (graphics, tickCounter) -> {
-            ContextualBarState state = ContextualBarState.capture();
-            if (state == null || !state.cfg.expLocatorEnabled || (!state.showExp && !state.showLoc)) {
-                original.extractRenderState(graphics, tickCounter);
-                return;
+            int clearanceLift = HudClearanceRegistry.getTotalOffset(ScreenAnchor.BOTTOM_CENTER);
+            if (clearanceLift > 0) {
+                graphics.pose().pushMatrix();
+                graphics.pose().translate(0.0f, (float) -clearanceLift);
             }
+            try {
+                ContextualBarState state = ContextualBarState.capture();
+                if (state == null || !state.cfg.expLocatorEnabled || (!state.showExp && !state.showLoc)) {
+                    original.extractRenderState(graphics, tickCounter);
+                    return;
+                }
 
-            // Case B: Show EXP ON, Show Locator OFF -> Jump bar only while charging jump
-            if (state.showExp && !state.showLoc) {
+                // Case B: Show EXP ON, Show Locator OFF -> Jump bar only while charging jump
+                if (state.showExp && !state.showLoc) {
+                    if (state.chargingJump) {
+                        original.extractRenderState(graphics, tickCounter);
+                    }
+                    return;
+                }
+
+                // Case C: Show EXP OFF, Show Locator ON -> Vanilla bar switching (Jump -> XP on gain -> Locator -> XP)
+                if (!state.showExp) {
+                    int expElapsed = state.player.tickCount - state.player.experienceDisplayStartTick;
+                    boolean vanillaShowingExp = state.player.experienceDisplayStartTick > 0 && expElapsed >= 0 && expElapsed < 100;
+                    if (state.hasWaypoints && !state.chargingJump && !vanillaShowingExp && state.cfg.locatorPlayerHeads) {
+                        graphics.blitSprite(
+                                RenderPipelines.GUI_TEXTURED,
+                                Identifier.withDefaultNamespace("hud/locator_bar_background"),
+                                (graphics.guiWidth() - 182) / 2,
+                                graphics.guiHeight() - 29,
+                                182,
+                                5
+                        );
+                    } else {
+                        original.extractRenderState(graphics, tickCounter);
+                    }
+                    return;
+                }
+
+                // Case D: Both ON -> Jump bar renders behind when charging jump
                 if (state.chargingJump) {
                     original.extractRenderState(graphics, tickCounter);
                 }
-                return;
-            }
-
-            // Case C: Show EXP OFF, Show Locator ON -> Vanilla bar switching (Jump -> XP on gain -> Locator -> XP)
-            if (!state.showExp) {
-                int expElapsed = state.player.tickCount - state.player.experienceDisplayStartTick;
-                boolean vanillaShowingExp = state.player.experienceDisplayStartTick > 0 && expElapsed >= 0 && expElapsed < 100;
-                if (state.hasWaypoints && !state.chargingJump && !vanillaShowingExp && state.cfg.locatorPlayerHeads) {
-                    graphics.blitSprite(
-                            RenderPipelines.GUI_TEXTURED,
-                            Identifier.withDefaultNamespace("hud/locator_bar_background"),
-                            (graphics.guiWidth() - 182) / 2,
-                            graphics.guiHeight() - 29,
-                            182,
-                            5
-                    );
-                } else {
-                    original.extractRenderState(graphics, tickCounter);
+            } finally {
+                if (clearanceLift > 0) {
+                    graphics.pose().popMatrix();
                 }
-                return;
-            }
-
-            // Case D: Both ON -> Jump bar renders behind when charging jump
-            if (state.chargingJump) {
-                original.extractRenderState(graphics, tickCounter);
             }
         });
 
@@ -314,40 +327,60 @@ public class LockHudClient implements ClientModInitializer {
                     ContextualBarState state = ContextualBarState.capture();
                     if (state == null || !state.cfg.expLocatorEnabled || (!state.showExp && !state.showLoc)) return;
 
-                    boolean shouldRenderExpBar = state.showExp && !(state.chargingJump && !state.showLoc);
-                    if (shouldRenderExpBar) {
-                        renderExperienceBarLayer(state.mc, graphics, tickCounter, overlayExperienceBar, !state.chargingJump);
+                    int clearanceLift = HudClearanceRegistry.getTotalOffset(ScreenAnchor.BOTTOM_CENTER);
+                    if (clearanceLift > 0) {
+                        graphics.pose().pushMatrix();
+                        graphics.pose().translate(0.0f, (float) -clearanceLift);
                     }
+                    try {
+                        boolean shouldRenderExpBar = state.showExp && !(state.chargingJump && !state.showLoc);
+                        if (shouldRenderExpBar) {
+                            renderExperienceBarLayer(state.mc, graphics, tickCounter, overlayExperienceBar, !state.chargingJump);
+                        }
 
-                    boolean shouldRenderLocatorIcons = state.hasWaypoints && (state.showLoc || !state.chargingJump);
-                    if (shouldRenderLocatorIcons) {
-                        renderLocatorIconsLayer(state.mc, graphics, tickCounter, state.cfg, vanillaLocatorBar);
+                        boolean shouldRenderLocatorIcons = state.hasWaypoints && (state.showLoc || !state.chargingJump);
+                        if (shouldRenderLocatorIcons) {
+                            renderLocatorIconsLayer(state.mc, graphics, tickCounter, state.cfg, vanillaLocatorBar);
+                        }
+                    } finally {
+                        if (clearanceLift > 0) {
+                            graphics.pose().popMatrix();
+                        }
                     }
                 }
         );
 
-        // Stage 3: Ensure XP level always uses vanilla's centered font (never tiny_numbers)
+        // Stage 3: Render center XP level using Custom tiny numbers or Vanilla font based on config
         HudElementRegistry.replaceElement(VanillaHudElements.EXPERIENCE_LEVEL, original -> (graphics, tickCounter) -> {
+            int clearanceLift = HudClearanceRegistry.getTotalOffset(ScreenAnchor.BOTTOM_CENTER);
             HudConfig cfg = HudConfig.INSTANCE;
             Minecraft mc = Minecraft.getInstance();
-            if (mc.player == null || mc.gameMode == null || !cfg.expLocatorEnabled) {
-                original.extractRenderState(graphics, tickCounter);
-                return;
-            }
-
-            boolean showExp = cfg.alwaysShowExpAndLevel;
-            if (!showExp) {
-                original.extractRenderState(graphics, tickCounter);
+            if (mc.player == null || mc.gameMode == null || !cfg.expLocatorEnabled || !cfg.alwaysShowExpAndLevel) {
+                if (clearanceLift > 0) {
+                    graphics.pose().pushMatrix();
+                    graphics.pose().translate(0.0f, (float) -clearanceLift);
+                    original.extractRenderState(graphics, tickCounter);
+                    graphics.pose().popMatrix();
+                } else {
+                    original.extractRenderState(graphics, tickCounter);
+                }
                 return;
             }
 
             if (mc.gameMode.hasExperience() && mc.player.experienceLevel > 0) {
                 boolean hasWaypoints = mc.player.connection.getWaypointManager().hasWaypoints();
-                int levelLiftY = hasWaypoints ? -4 : 0;
-                graphics.pose().pushMatrix();
-                graphics.pose().translate(0.0f, (float) levelLiftY);
-                ContextualBar.extractExperienceLevel(graphics, mc.font, mc.player.experienceLevel);
-                graphics.pose().popMatrix();
+                int waypointOffset = hasWaypoints ? -4 : 0;
+                if (cfg.customTinyExpLevel) {
+                    int centerX = graphics.guiWidth() / 2;
+                    int levelY = graphics.guiHeight() - 35 + waypointOffset - clearanceLift;
+                    NumberRenderer.drawTinyNumberCentered(graphics, centerX, levelY, mc.player.experienceLevel, 0xFF80FF20);
+                } else {
+                    int levelLiftY = waypointOffset - clearanceLift;
+                    graphics.pose().pushMatrix();
+                    graphics.pose().translate(0.0f, (float) levelLiftY);
+                    ContextualBar.extractExperienceLevel(graphics, mc.font, mc.player.experienceLevel);
+                    graphics.pose().popMatrix();
+                }
             }
         });
 

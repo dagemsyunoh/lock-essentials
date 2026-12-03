@@ -1,5 +1,7 @@
 package com.lockjinns.inventory.client.handler;
 
+import com.lockjinns.core.config.ScreenAnchor;
+import com.lockjinns.core.render.HudClearanceRegistry;
 import com.lockjinns.inventory.client.LockInventoryClient;
 import com.lockjinns.inventory.client.config.InventoryConfig;
 import net.minecraft.client.Minecraft;
@@ -29,14 +31,22 @@ public final class SlotCyclerHandler {
             Identifier.withDefaultNamespace("hud/hotbar");
     private static final Identifier HOTBAR_SELECTION_SPRITE =
             Identifier.withDefaultNamespace("hud/hotbar_selection");
+    private static final String WHOLE_HOTBAR_CLEARANCE_ID = "lock-inventory:whole_hotbar";
 
-    private static final long CYCLE_SLIDE_DURATION_MS = 135L;
+    private static final long CYCLE_SLIDE_DURATION_MS = 160L;
+    private static final long SELECT_SLIDE_DURATION_MS = 120L;
     private static final long EXPAND_DURATION_MS = 140L;
 
     private static long lastCycleMs = 0L;
-    private static int lastCycleDirection = 0; // +1 = down/forward, -1 = up/backward
+    private static int lastCycleDirection = 0; // +1 = top->middle (down), -1 = bottom->middle (up)
+    private static boolean twoItemAtAfterSide = true; // Toggles back and forth when only 2 items exist in the column
+    private static boolean lastCycleWasWholeHotbar = false;
+    private static int lastSelectedCol = -1;
+    private static long lastSelectChangeMs = 0L;
+    private static int lastSelectDirection = 0; // +1 = moved right (1->2), -1 = moved left (2->1)
     private static float wholeHotbarExpand = 0.0f;
     private static long lastExpandFrameMs = 0L;
+
 
     private SlotCyclerHandler() {
     }
@@ -45,6 +55,12 @@ public final class SlotCyclerHandler {
         if (wholeHotbarExpand <= 0.001f) return 0.0f;
         float eased = 1.0f - (float) Math.pow(1.0f - wholeHotbarExpand, 3.0);
         return -22.0f * eased;
+    }
+
+    public static int getWholeHotbarExtraLift() {
+        if (wholeHotbarExpand <= 0.001f) return 0;
+        float eased = 1.0f - (float) Math.pow(1.0f - wholeHotbarExpand, 3.0);
+        return Math.round(44.0f * eased);
     }
 
     public static void tick(Minecraft mc) {
@@ -60,11 +76,29 @@ public final class SlotCyclerHandler {
         }
     }
 
-    private static boolean isWholeHotbarModifierDown() {
+    public static boolean isWholeHotbarModifierDown() {
         return LockInventoryClient.wholeHotbarModifierKey != null && LockInventoryClient.wholeHotbarModifierKey.isDown();
     }
 
-    private static void triggerCycle(Minecraft mc, boolean baseBottomToTop) {
+    /**
+     * Called from MouseHandlerMixin when the player scrolls while in-game.
+     * Returns true if the scroll was consumed to cycle the whole hotbar.
+     */
+    public static boolean handleWholeHotbarScroll(double verticalScroll) {
+        if (verticalScroll == 0.0) return false;
+        InventoryConfig cfg = InventoryConfig.INSTANCE;
+        if (!cfg.slotCyclerEnabled || !cfg.slotCyclerScrollWhileHolding) return false;
+
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || mc.gui.screen() != null || mc.player.isSpectator()) return false;
+        if (!isWholeHotbarModifierDown()) return false;
+
+        // Scroll down (verticalScroll < 0) = cycle down (false); scroll up (verticalScroll > 0) = cycle up (true)
+        triggerCycle(mc, verticalScroll > 0.0);
+        return true;
+    }
+
+    private static void triggerCycle(Minecraft mc, boolean bottomToTop) {
         InventoryConfig cfg = InventoryConfig.INSTANCE;
         if (!cfg.slotCyclerEnabled) return;
 
@@ -74,8 +108,6 @@ public final class SlotCyclerHandler {
             return;
         }
 
-        boolean reverse = cfg.slotCyclerReverseOnSneak && player.isShiftKeyDown();
-        boolean bottomToTop = baseBottomToTop ^ reverse;
         boolean cycleAll = cfg.slotCyclerWholeHotbar || isWholeHotbarModifierDown();
 
         boolean cycledAny = false;
@@ -95,8 +127,24 @@ public final class SlotCyclerHandler {
 
         if (cycledAny) {
             lastCycleMs = Util.getMillis();
-            lastCycleDirection = bottomToTop ? -1 : 1;
-            player.playSound(SoundEvents.UI_BUTTON_CLICK.value(), 0.30f, bottomToTop ? 1.45f : 1.25f);
+            lastCycleWasWholeHotbar = cycleAll;
+
+            int selectedCol = player.getInventory().getSelectedSlot();
+            boolean effectiveSkipEmpty = cfg.slotCyclerSkipEmpty && !cycleAll;
+            int ringSize = (selectedCol >= 0 && selectedCol < 9)
+                    ? buildColumnRing(player.getInventory(), selectedCol, bottomToTop, effectiveSkipEmpty).size()
+                    : 0;
+
+            if (ringSize == 2) {
+                // Bounce back and forth between middle and after/before regardless of which cycle key was pressed
+                lastCycleDirection = twoItemAtAfterSide ? -1 : 1;
+                twoItemAtAfterSide = !twoItemAtAfterSide;
+            } else {
+                twoItemAtAfterSide = true;
+                lastCycleDirection = bottomToTop ? -1 : 1;
+            }
+
+            player.playSound(SoundEvents.UI_BUTTON_CLICK.value(), 0.30f, lastCycleDirection < 0 ? 1.45f : 1.25f);
         }
     }
 
@@ -155,9 +203,9 @@ public final class SlotCyclerHandler {
 
         long now = Util.getMillis();
 
-        // Smoothly interpolate whole-hotbar pop-up expansion when holding the modifier key (Alt)
+        // Smoothly interpolate whole-hotbar pop-up expansion when holding the modifier key (Alt) and preview is enabled
         boolean modifierHeld = mc.gui.screen() == null && isWholeHotbarModifierDown();
-        float targetExpand = modifierHeld ? 1.0f : 0.0f;
+        float targetExpand = (modifierHeld && cfg.slotCyclerWholeHotbarPreview) ? 1.0f : 0.0f;
         if (lastExpandFrameMs == 0L) {
             wholeHotbarExpand = targetExpand;
         } else {
@@ -171,22 +219,69 @@ public final class SlotCyclerHandler {
         }
         lastExpandFrameMs = now;
 
-        // Compute smooth cubic ease-out slide offset (-1..+1 -> 0) right after cycling
-        float slideFactor = 0.0f;
+        int extraLiftPx = getWholeHotbarExtraLift();
+        if (extraLiftPx > 0) {
+            HudClearanceRegistry.claim(ScreenAnchor.BOTTOM_CENTER, WHOLE_HOTBAR_CLEARANCE_ID, extraLiftPx);
+        } else {
+            HudClearanceRegistry.clear(WHOLE_HOTBAR_CLEARANCE_ID);
+        }
+
+        // Smooth cubic ease-out slide offset for cycling:
+        // When cycling downward (+1: top -> middle), items start at -1 slot and glide down to 0.
+        // When cycling upward (-1: bottom -> middle), items start at +1 slot and glide up to 0.
+        float cycleSlideFactor = 0.0f;
         if (lastCycleMs > 0L && lastCycleDirection != 0) {
             long sinceCycle = now - lastCycleMs;
             if (sinceCycle >= 0L && sinceCycle < CYCLE_SLIDE_DURATION_MS) {
                 float t = 1.0f - ((float) sinceCycle / (float) CYCLE_SLIDE_DURATION_MS);
-                slideFactor = (t * t * t) * lastCycleDirection;
+                cycleSlideFactor = -(t * t * t) * lastCycleDirection;
             }
         }
 
         Inventory inv = player.getInventory();
-        boolean reverse = cfg.slotCyclerReverseOnSneak && player.isShiftKeyDown();
+        int selectedCol = inv.getSelectedSlot();
 
-        // 1. Render seamless 3-row whole-hotbar sandwich (Before top, Main Hotbar middle, After bottom) while holding Alt
+        // Detect hotbar selector movement (scrolling or pressing 1-9) to animate the side cycler items smoothly
+        if (selectedCol >= 0 && selectedCol < 9) {
+            if (lastSelectedCol >= 0 && lastSelectedCol < 9 && selectedCol != lastSelectedCol) {
+                int diff = selectedCol - lastSelectedCol;
+                if (diff == 8) diff = -1; // Wrapped left from 0 -> 8
+                else if (diff == -8) diff = 1; // Wrapped right from 8 -> 0
+                lastSelectDirection = diff > 0 ? 1 : -1;
+                lastSelectChangeMs = now;
+            }
+            lastSelectedCol = selectedCol;
+        }
+
+        float selectSlideFactor = 0.0f;
+        if (lastSelectChangeMs > 0L && lastSelectDirection != 0) {
+            long sinceSelect = now - lastSelectChangeMs;
+            if (sinceSelect >= 0L && sinceSelect < SELECT_SLIDE_DURATION_MS) {
+                float t = 1.0f - ((float) sinceSelect / (float) SELECT_SLIDE_DURATION_MS);
+                selectSlideFactor = (t * t * t) * lastSelectDirection;
+            }
+        }
+
+        // 1. Render seamless 3-row whole-hotbar sandwich while holding Alt (if preview enabled),
+        //    or slide items directly inside the main hotbar when preview is disabled
         if (wholeHotbarExpand > 0.001f) {
-            renderWholeHotbarOverlay(graphics, mc, inv, reverse, wholeHotbarExpand, slideFactor);
+            renderWholeHotbarOverlay(graphics, mc, inv, wholeHotbarExpand, cycleSlideFactor);
+        } else {
+            if (!cfg.slotCyclerWholeHotbarPreview && lastCycleWasWholeHotbar && Math.abs(cycleSlideFactor) > 0.001f) {
+                renderInlineHotbarSlide(graphics, mc, inv, cycleSlideFactor);
+            }
+            if (selectedCol >= 0 && selectedCol < 9) {
+                int hotbarLeftX = graphics.guiWidth() / 2 - 91;
+                int mainHotbarY = graphics.guiHeight() - 22;
+                graphics.blitSprite(
+                        RenderPipelines.GUI_TEXTURED,
+                        HOTBAR_SELECTION_SPRITE,
+                        hotbarLeftX - 1 + selectedCol * 20,
+                        mainHotbarY - 1,
+                        24,
+                        23
+                );
+            }
         }
 
         // 2. Render compact 3-slot side cycler HUD when enabled
@@ -199,16 +294,31 @@ public final class SlotCyclerHandler {
             }
         }
 
-        int selectedCol = inv.getSelectedSlot();
         if (selectedCol < 0 || selectedCol >= 9) return;
 
         boolean effectiveSkipEmpty = cfg.slotCyclerSkipEmpty && !cfg.slotCyclerWholeHotbar && !modifierHeld;
-        ItemStack onHandStack = inv.getItem(selectedCol);
-        ItemStack afterStack = getAdjacentCycleItem(inv, selectedCol, reverse, effectiveSkipEmpty);
-        ItemStack beforeStack = getAdjacentCycleItem(inv, selectedCol, !reverse, effectiveSkipEmpty);
+        List<ItemStack> ring = buildColumnRing(inv, selectedCol, false, effectiveSkipEmpty);
 
-        if (effectiveSkipEmpty && afterStack.isEmpty() && beforeStack.isEmpty()) {
+        if (effectiveSkipEmpty && ring.size() <= 1) {
             return;
+        }
+
+        ItemStack onHandStack = ring.getFirst();
+        ItemStack afterStack;
+        ItemStack beforeStack;
+        ItemStack incomingTopStack;
+        ItemStack incomingBottomStack;
+
+        if (ring.size() == 2) {
+            afterStack = twoItemAtAfterSide ? ring.get(1) : ItemStack.EMPTY;
+            beforeStack = twoItemAtAfterSide ? ItemStack.EMPTY : ring.get(1);
+            incomingTopStack = ItemStack.EMPTY;
+            incomingBottomStack = ItemStack.EMPTY;
+        } else {
+            afterStack = ring.size() >= 2 ? ring.get(1) : ItemStack.EMPTY;
+            beforeStack = ring.size() >= 3 ? ring.getLast() : ItemStack.EMPTY;
+            incomingTopStack = ring.size() >= 3 ? ring.get((ring.size() - 2 + ring.size()) % ring.size()) : ItemStack.EMPTY;
+            incomingBottomStack = ring.size() >= 3 ? ring.get(2) : ItemStack.EMPTY;
         }
 
         int centerX = graphics.guiWidth() / 2;
@@ -225,29 +335,75 @@ public final class SlotCyclerHandler {
             int x1 = startSlotX + stepX;
             int x2 = startSlotX + stepX * 2;
 
-            // Outer boxes first, middle (On-hand) box on top
+            // 1. Draw full slot frames first so their background tint sits BEHIND the items
             graphics.blitSprite(RenderPipelines.GUI_TEXTURED, frameSprite, startSlotX, baseY, 29, 24);
             graphics.blitSprite(RenderPipelines.GUI_TEXTURED, frameSprite, x2, baseY, 29, 24);
             graphics.blitSprite(RenderPipelines.GUI_TEXTURED, frameSprite, x1, baseY, 29, 24);
 
-            float slidePx = slideFactor * stepX;
-            drawSlotItemClipped(graphics, mc, beforeStack, startSlotX + itemOffsetX, baseY + 3, slidePx, 0.0f);
-            drawSlotItemClipped(graphics, mc, afterStack, x2 + itemOffsetX, baseY + 3, slidePx, 0.0f);
-            drawSlotItemClipped(graphics, mc, onHandStack, x1 + itemOffsetX, baseY + 3, slidePx, 0.0f);
+            // 2. Draw sliding items ON TOP of the background tint
+            int itemY = baseY + 4; // Matches vanilla hotbar item Y (guiHeight - 19)
+            int stripLeft = startSlotX + itemOffsetX - 2;
+            int stripRight = x2 + itemOffsetX + 18;
+            float cycleSlidePx = cycleSlideFactor * stepX;
+            float perpSelectPy = selectSlideFactor * 20.0f; // Perpendicular (up/down) when horizontal
+
+            graphics.enableScissor(stripLeft, baseY + 2, stripRight, baseY + 22);
+            graphics.pose().pushMatrix();
+            graphics.pose().translate(cycleSlidePx, perpSelectPy);
+
+            if (cycleSlideFactor < -0.01f) {
+                drawSlotItem(graphics, mc, incomingTopStack, startSlotX + itemOffsetX - stepX, itemY);
+            } else if (cycleSlideFactor > 0.01f) {
+                drawSlotItem(graphics, mc, incomingBottomStack, x2 + itemOffsetX + stepX, itemY);
+            }
+            drawSlotItem(graphics, mc, beforeStack, startSlotX + itemOffsetX, itemY);
+            drawSlotItem(graphics, mc, afterStack, x2 + itemOffsetX, itemY);
+            drawSlotItem(graphics, mc, onHandStack, x1 + itemOffsetX, itemY);
+
+            graphics.pose().popMatrix();
+            graphics.disableScissor();
+
+            // 3. Draw ONLY the opaque outer borders on top of the sliding items, plus the On-Hand selection border on the middle slot
+            drawOffhandBoxBorderOnly(graphics, frameSprite, startSlotX, baseY, rightHanded);
+            drawOffhandBoxBorderOnly(graphics, frameSprite, x2, baseY, rightHanded);
+            drawOffhandBoxBorderOnly(graphics, frameSprite, x1, baseY, rightHanded);
+            graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HOTBAR_SELECTION_SPRITE, x1 + itemOffsetX - 4, baseY, 24, 23);
         } else {
             int stepY = 20;
+            int verticalPadX = 20; // Aligns identically with the center slot (x1) of Horizontal mode
             int middleSlotY = baseY - stepY;
             int topSlotY = baseY - stepY * 2;
-            int slotX = rightHanded ? (centerX + 91) : (centerX - 91 - 29);
+            int slotX = rightHanded ? (centerX + 91 + verticalPadX) : (centerX - 91 - 29 - verticalPadX);
             int itemX = rightHanded ? (slotX + 10) : (slotX + 3);
-            // Top and bottom boxes first, middle (On-hand) box on top
+
+            // 1. Draw full slot frames first so their background tint sits BEHIND the items
             graphics.blitSprite(RenderPipelines.GUI_TEXTURED, frameSprite, slotX, topSlotY, 29, 24);
             graphics.blitSprite(RenderPipelines.GUI_TEXTURED, frameSprite, slotX, baseY, 29, 24);
             graphics.blitSprite(RenderPipelines.GUI_TEXTURED, frameSprite, slotX, middleSlotY, 29, 24);
-            float slidePx = slideFactor * stepY;
-            drawSlotItemClipped(graphics, mc, beforeStack, itemX, topSlotY + 3, 0.0f, slidePx);
-            drawSlotItemClipped(graphics, mc, afterStack, itemX, baseY + 3, 0.0f, slidePx);
-            drawSlotItemClipped(graphics, mc, onHandStack, itemX, middleSlotY + 3, 0.0f, slidePx);
+
+            // 2. Draw sliding items ON TOP of the background tint
+            int stripTop = topSlotY + 2;
+            int stripBottom = baseY + 22;
+            float perpSelectPx = selectSlideFactor * 20.0f; // Perpendicular (left/right) when vertical
+            float cycleSlidePy = cycleSlideFactor * stepY;
+
+            graphics.enableScissor(itemX - 2, stripTop, itemX + 18, stripBottom);
+            graphics.pose().pushMatrix();
+            graphics.pose().translate(perpSelectPx, cycleSlidePy);
+
+            drawVerticalColumnItems(
+                    graphics, mc, itemX, topSlotY + 4, middleSlotY + 4, baseY + 4,
+                    stepY, cycleSlideFactor, beforeStack, onHandStack, afterStack, incomingTopStack, incomingBottomStack
+            );
+
+            graphics.pose().popMatrix();
+            graphics.disableScissor();
+
+            // 3. Draw ONLY the opaque outer borders on top of the sliding items, plus the On-Hand selection border on the middle slot
+            drawOffhandBoxBorderOnly(graphics, frameSprite, slotX, topSlotY, rightHanded);
+            drawOffhandBoxBorderOnly(graphics, frameSprite, slotX, baseY, rightHanded);
+            drawOffhandBoxBorderOnly(graphics, frameSprite, slotX, middleSlotY, rightHanded);
+            graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HOTBAR_SELECTION_SPRITE, itemX - 4, middleSlotY, 24, 23);
         }
     }
 
@@ -255,7 +411,6 @@ public final class SlotCyclerHandler {
             GuiGraphicsExtractor graphics,
             Minecraft mc,
             Inventory inv,
-            boolean reverse,
             float expandProgress,
             float slideFactor
     ) {
@@ -263,19 +418,59 @@ public final class SlotCyclerHandler {
         int centerX = graphics.guiWidth() / 2;
         int hotbarLeftX = centerX - 91;
         int bottomY = graphics.guiHeight() - 22;
-        // Main hotbar rises into the middle (bottomY - 22), while Before rises above it (bottomY - 44)
-        // and After stays at the bottom (bottomY), keeping exact row formations (skipEmpty = false)
+
         int middleRowY = Math.round(Mth.lerp(eased, (float) bottomY, (float) (bottomY - 22)));
         int topRowY = Math.round(Mth.lerp(eased, (float) bottomY, (float) (bottomY - 44)));
 
         graphics.enableScissor(hotbarLeftX - 2, topRowY - 2, hotbarLeftX + 184, graphics.guiHeight());
 
-        // Draw top (Before) and bottom (After) preview hotbars first
+        // 1. Draw full hotbar backgrounds first so their background tint sits BEHIND the items
         graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HOTBAR_SPRITE, hotbarLeftX, topRowY, 182, 22);
         graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HOTBAR_SPRITE, hotbarLeftX, bottomY, 182, 22);
-
-        // Redraw middle (Main) hotbar on top so its border and selection highlight sit cleanly in the middle
         graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HOTBAR_SPRITE, hotbarLeftX, middleRowY, 182, 22);
+
+        // 2. Slide items continuously across all 3 rows ON TOP of the background tint
+        int rowStepY = 22;
+        float slidePy = slideFactor * rowStepY;
+
+        graphics.enableScissor(hotbarLeftX + 1, topRowY + 1, hotbarLeftX + 181, bottomY + 21);
+        graphics.pose().pushMatrix();
+        graphics.pose().translate(0.0f, slidePy);
+
+        for (int col = 0; col < 9; col++) {
+            int itemX = hotbarLeftX + 3 + col * 20;
+            List<ItemStack> ring = buildColumnRing(inv, col, false, false);
+            drawVerticalColumnItems(
+                    graphics, mc, itemX, topRowY + 3, middleRowY + 3, bottomY + 3,
+                    rowStepY, slideFactor, ring.get(3), ring.getFirst(), ring.get(1), ring.get(2), ring.get(2)
+            );
+        }
+
+        graphics.pose().popMatrix();
+        graphics.disableScissor();
+
+        // 3. Draw ONLY the opaque outer borders and dividers on top of the sliding items
+        drawHotbarBordersOnly(graphics, hotbarLeftX, topRowY);
+        drawHotbarBordersOnly(graphics, hotbarLeftX, bottomY);
+        drawHotbarBordersOnly(graphics, hotbarLeftX, middleRowY);
+
+        // 1. Draw the unified 9-slot selection rectangle with merged corners and divisions
+        for (int col = 0; col < 9; col++) {
+            int clipMinX = (col == 0) ? (hotbarLeftX - 1) : (hotbarLeftX + col * 20);
+            int clipMaxX = (col == 8) ? (hotbarLeftX + 183) : (hotbarLeftX + (col + 1) * 20);
+            graphics.enableScissor(clipMinX, middleRowY - 1, clipMaxX, middleRowY + 22);
+            graphics.blitSprite(
+                    RenderPipelines.GUI_TEXTURED,
+                    HOTBAR_SELECTION_SPRITE,
+                    hotbarLeftX - 1 + col * 20,
+                    middleRowY - 1,
+                    24,
+                    23
+            );
+            graphics.disableScissor();
+        }
+
+        // 2. Draw the active On-Hand selection square on top of the currently selected slot
         int selectedCol = inv.getSelectedSlot();
         if (selectedCol >= 0 && selectedCol < 9) {
             graphics.blitSprite(
@@ -287,57 +482,138 @@ public final class SlotCyclerHandler {
                     23
             );
         }
-        float slidePy = slideFactor * 22.0f;
-        for (int col = 0; col < 9; col++) {
-            int itemX = hotbarLeftX + 3 + col * 20;
-            // Always pass skipEmpty = false so the whole row formation is retained regardless of empty spaces
-            ItemStack beforeStack = getAdjacentCycleItem(inv, col, !reverse, false);
-            ItemStack mainStack = inv.getItem(col);
-            ItemStack afterStack = getAdjacentCycleItem(inv, col, reverse, false);
-            drawSlotItemClipped(graphics, mc, beforeStack, itemX, topRowY + 3, 0.0f, slidePy);
-            drawSlotItemClipped(graphics, mc, afterStack, itemX, bottomY + 3, 0.0f, slidePy);
-            drawSlotItemClipped(graphics, mc, mainStack, itemX, middleRowY + 3, 0.0f, slidePy);
-        }
         graphics.disableScissor();
     }
 
-    private static void drawSlotItemClipped(
+    private static void renderInlineHotbarSlide(
             GuiGraphicsExtractor graphics,
             Minecraft mc,
-            ItemStack stack,
-            int slotItemX,
-            int slotItemY,
-            float offsetX,
-            float offsetY
+            Inventory inv,
+            float slideFactor
     ) {
-        if (stack.isEmpty()) return;
-        if (Math.abs(offsetX) < 0.1f && Math.abs(offsetY) < 0.1f) {
-            graphics.item(stack, slotItemX, slotItemY);
-            graphics.itemDecorations(mc.font, stack, slotItemX, slotItemY);
-            return;
-        }
-        graphics.enableScissor(slotItemX - 1, slotItemY - 1, slotItemX + 17, slotItemY + 17);
+        int centerX = graphics.guiWidth() / 2;
+        int hotbarLeftX = centerX - 91;
+        int mainHotbarY = graphics.guiHeight() - 22;
+        int rowStepY = 22;
+        float slidePy = slideFactor * rowStepY;
+
+        // Redraw hotbar background over vanilla's static items, slide items vertically inside the row, then redraw borders on top
+        graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HOTBAR_SPRITE, hotbarLeftX, mainHotbarY, 182, 22);
+
+        graphics.enableScissor(hotbarLeftX + 1, mainHotbarY + 1, hotbarLeftX + 181, mainHotbarY + 21);
         graphics.pose().pushMatrix();
-        graphics.pose().translate(offsetX, offsetY);
-        graphics.item(stack, slotItemX, slotItemY);
-        graphics.itemDecorations(mc.font, stack, slotItemX, slotItemY);
+        graphics.pose().translate(0.0f, slidePy);
+
+        for (int col = 0; col < 9; col++) {
+            int itemX = hotbarLeftX + 3 + col * 20;
+            List<ItemStack> ring = buildColumnRing(inv, col, false, false);
+            if (slideFactor < -0.01f) {
+                // Sliding down: previous row exits downward, new on-hand item enters from top
+                drawSlotItem(graphics, mc, ring.get(1), itemX, mainHotbarY + 3 + rowStepY);
+            } else if (slideFactor > 0.01f) {
+                // Sliding up: previous row exits upward, new on-hand item enters from bottom
+                drawSlotItem(graphics, mc, ring.get(3), itemX, mainHotbarY + 3 - rowStepY);
+            }
+            drawSlotItem(graphics, mc, ring.getFirst(), itemX, mainHotbarY + 3);
+        }
+
         graphics.pose().popMatrix();
+        graphics.disableScissor();
+
+        drawHotbarBordersOnly(graphics, hotbarLeftX, mainHotbarY);
+    }
+
+    /**
+     * Draws only the outer 3px frame border of the 22x22 offhand slot box without re-drawing the translucent interior tint.
+     */
+    private static void drawOffhandBoxBorderOnly(GuiGraphicsExtractor graphics, Identifier frameSprite, int slotX, int baseY, boolean rightHanded) {
+        int boxX = rightHanded ? (slotX + 7) : slotX;
+        int boxY = baseY + 1;
+        // Top border (3px)
+        blitOffhandClipped(graphics, frameSprite, slotX, baseY, boxX, boxY, boxX + 22, boxY + 3);
+        // Bottom border (3px)
+        blitOffhandClipped(graphics, frameSprite, slotX, baseY, boxX, boxY + 19, boxX + 22, boxY + 22);
+        // Left border (3px)
+        blitOffhandClipped(graphics, frameSprite, slotX, baseY, boxX, boxY + 3, boxX + 3, boxY + 19);
+        // Right border (3px)
+        blitOffhandClipped(graphics, frameSprite, slotX, baseY, boxX + 19, boxY + 3, boxX + 22, boxY + 19);
+    }
+
+    private static void blitOffhandClipped(GuiGraphicsExtractor graphics, Identifier sprite, int slotX, int baseY, int minX, int minY, int maxX, int maxY) {
+        graphics.enableScissor(minX, minY, maxX, maxY);
+        graphics.blitSprite(RenderPipelines.GUI_TEXTURED, sprite, slotX, baseY, 29, 24);
         graphics.disableScissor();
     }
 
-    private static ItemStack getAdjacentCycleItem(Inventory inv, int hotbarCol, boolean bottomToTop, boolean skipEmpty) {
+    /**
+     * Draws only the outer 3px frame borders and 4px slot dividers of the 182x22 hotbar without re-drawing the interior slot tints.
+     */
+    private static void drawHotbarBordersOnly(GuiGraphicsExtractor graphics, int hotbarLeftX, int rowY) {
+        // Top border (3px)
+        blitHotbarClipped(graphics, hotbarLeftX, rowY, hotbarLeftX, rowY, hotbarLeftX + 182, rowY + 3);
+        // Bottom border (3px)
+        blitHotbarClipped(graphics, hotbarLeftX, rowY, hotbarLeftX, rowY + 19, hotbarLeftX + 182, rowY + 22);
+        // Left outer border (3px)
+        blitHotbarClipped(graphics, hotbarLeftX, rowY, hotbarLeftX, rowY + 3, hotbarLeftX + 3, rowY + 19);
+        // Right outer border (3px)
+        blitHotbarClipped(graphics, hotbarLeftX, rowY, hotbarLeftX + 179, rowY + 3, hotbarLeftX + 182, rowY + 19);
+        // 8 vertical dividers between the 9 slots (each 4px wide: 2px right border + 2px left border)
+        for (int col = 1; col < 9; col++) {
+            int divX = hotbarLeftX + col * 20 - 1;
+            blitHotbarClipped(graphics, hotbarLeftX, rowY, divX, rowY + 3, divX + 4, rowY + 19);
+        }
+    }
+
+    private static void blitHotbarClipped(GuiGraphicsExtractor graphics, int hotbarLeftX, int rowY, int minX, int minY, int maxX, int maxY) {
+        graphics.enableScissor(minX, minY, maxX, maxY);
+        graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HOTBAR_SPRITE, hotbarLeftX, rowY, 182, 22);
+        graphics.disableScissor();
+    }
+
+    private static void drawVerticalColumnItems(
+            GuiGraphicsExtractor graphics,
+            Minecraft mc,
+            int itemX,
+            int topItemY,
+            int middleItemY,
+            int bottomItemY,
+            int stepY,
+            float slideFactor,
+            ItemStack beforeStack,
+            ItemStack onHandStack,
+            ItemStack afterStack,
+            ItemStack incomingTopStack,
+            ItemStack incomingBottomStack
+    ) {
+        if (slideFactor < -0.01f) {
+            drawSlotItem(graphics, mc, incomingTopStack, itemX, topItemY - stepY);
+        } else if (slideFactor > 0.01f) {
+            drawSlotItem(graphics, mc, incomingBottomStack, itemX, bottomItemY + stepY);
+        }
+        drawSlotItem(graphics, mc, beforeStack, itemX, topItemY);
+        drawSlotItem(graphics, mc, afterStack, itemX, bottomItemY);
+        drawSlotItem(graphics, mc, onHandStack, itemX, middleItemY);
+    }
+
+    private static void drawSlotItem(GuiGraphicsExtractor graphics, Minecraft mc, ItemStack stack, int x, int y) {
+        if (stack.isEmpty()) return;
+        graphics.item(stack, x, y);
+        graphics.itemDecorations(mc.font, stack, x, y);
+    }
+
+    private static List<ItemStack> buildColumnRing(Inventory inv, int hotbarCol, boolean bottomToTop, boolean skipEmpty) {
         int[] orderedRows = bottomToTop
                 ? new int[]{27 + hotbarCol, 18 + hotbarCol, 9 + hotbarCol}
                 : new int[]{9 + hotbarCol, 18 + hotbarCol, 27 + hotbarCol};
-        if (skipEmpty) {
-            for (int invSlot : orderedRows) {
-                ItemStack stack = inv.getItem(invSlot);
-                if (!stack.isEmpty()) {
-                    return stack;
-                }
+
+        List<ItemStack> ring = new ArrayList<>(4);
+        ring.add(inv.getItem(hotbarCol));
+        for (int invSlot : orderedRows) {
+            ItemStack stack = inv.getItem(invSlot);
+            if (!skipEmpty || !stack.isEmpty()) {
+                ring.add(stack);
             }
-            return ItemStack.EMPTY;
         }
-        return inv.getItem(orderedRows[0]);
+        return ring;
     }
 }

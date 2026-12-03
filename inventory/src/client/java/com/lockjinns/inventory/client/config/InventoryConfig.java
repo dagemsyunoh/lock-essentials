@@ -17,9 +17,10 @@ public class InventoryConfig {
     // 1. Slot Cycler
     // ==========================================
     public boolean slotCyclerEnabled = true;
-    public boolean slotCyclerReverseOnSneak = true;
     public boolean slotCyclerSkipEmpty = true;
     public boolean slotCyclerWholeHotbar = false;
+    public boolean slotCyclerWholeHotbarPreview = true;
+    public boolean slotCyclerScrollWhileHolding = false;
     public boolean slotCyclerShowHud = true;
     public boolean slotCyclerHudHorizontal = false; // false = Vertical, true = Horizontal
     public boolean slotCyclerHudOnlyWhenCycling = false; // false = Always visible, true = Fade out after cycling

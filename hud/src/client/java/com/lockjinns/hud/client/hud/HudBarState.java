@@ -1,10 +1,15 @@
 package com.lockjinns.hud.client.hud;
 
+import com.lockjinns.core.config.ScreenAnchor;
+import com.lockjinns.core.render.HudClearanceRegistry;
+
 public class HudBarState {
     public static boolean locatorWithExtraExpActive = false;
 
-    /** Unified bar overlays XP onto the Locator Bar, so no extra vertical lift is needed. */
+    /**
+     * Returns vertical clearance claimed at BOTTOM_CENTER (e.g., by Lock's Inventory whole-hotbar preview).
+     */
     public static int getExtraBarLift() {
-        return 0;
+        return HudClearanceRegistry.getTotalOffset(ScreenAnchor.BOTTOM_CENTER);
     }
 }

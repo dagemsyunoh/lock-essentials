@@ -16,7 +16,8 @@ public class CoreConfig {
     /**
      * true = Hide sub-options when parent feature is OFF; false = Keep visible but disabled/grayed out
      */
-    public boolean hideDisabledSubOptions = false;
+    public boolean hideDisabledSubOptions = true;
+
 
     public static void load() {
         if (Files.exists(CONFIG_PATH)) {

@@ -73,6 +73,33 @@ public class LockInventoryClient implements ClientModInitializer {
                 original.extractRenderState(graphics, tickCounter);
             }
         });
+
+        java.util.List<Identifier> vanillaBars = new java.util.ArrayList<>(java.util.List.of(
+                VanillaHudElements.HELD_ITEM_TOOLTIP
+        ));
+        if (!net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("lock-hud")) {
+            vanillaBars.add(VanillaHudElements.HEALTH_BAR);
+            vanillaBars.add(VanillaHudElements.ARMOR_BAR);
+            vanillaBars.add(VanillaHudElements.FOOD_BAR);
+            vanillaBars.add(VanillaHudElements.MOUNT_HEALTH);
+            vanillaBars.add(VanillaHudElements.AIR_BAR);
+            vanillaBars.add(VanillaHudElements.INFO_BAR);
+            vanillaBars.add(VanillaHudElements.EXPERIENCE_LEVEL);
+        }
+        for (Identifier hudElement : vanillaBars) {
+            HudElementRegistry.replaceElement(hudElement, original -> (graphics, tickCounter) -> {
+                int extraLift = SlotCyclerHandler.getWholeHotbarExtraLift();
+                if (extraLift > 0) {
+                    graphics.pose().pushMatrix();
+                    graphics.pose().translate(0.0f, (float) -extraLift);
+                    original.extractRenderState(graphics, tickCounter);
+                    graphics.pose().popMatrix();
+                } else {
+                    original.extractRenderState(graphics, tickCounter);
+                }
+            });
+        }
+
         HudElementRegistry.attachElementAfter(
                 VanillaHudElements.HOTBAR,
                 Identifier.fromNamespaceAndPath("lock-inventory", "slot_cycler"),

@@ -20,6 +20,7 @@ public class HudConfig {
     // ==========================================
     public boolean expLocatorEnabled = true;
     public boolean alwaysShowExpAndLevel = true;
+    public boolean customTinyExpLevel = true;
     public boolean alwaysShowLocator = true;
     public boolean locatorPlayerHeads = true;
     public boolean expHazardOverlay = true;

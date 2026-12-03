@@ -71,7 +71,7 @@ public abstract class HudMixin {
         Object activeKey = (this.contextualInfoBar != null) ? this.contextualInfoBar.getFirst() : null;
         String activeName = (activeKey instanceof Enum e) ? e.name() : "";
 
-        HudBarState.locatorWithExtraExpActive = cfg.alwaysShowExpAndLevel && canExp && "LOCATOR".equals(activeName);
+        HudBarState.locatorWithExtraExpActive = cfg.expLocatorEnabled && cfg.alwaysShowExpAndLevel && canExp && "LOCATOR".equals(activeName);
     }
 
     /**
@@ -88,7 +88,7 @@ public abstract class HudMixin {
         HudConfig cfg = HudConfig.INSTANCE;
         if (this.minecraft.player == null) return yLineAir;
 
-        int lift = 0;
+        int lift = HudBarState.getExtraBarLift();
         if (cfg.hungerEnabled && cfg.hungerNumericText) {
             lift += 7;
         }
@@ -122,12 +122,12 @@ public abstract class HudMixin {
             )
     )
     protected void lockhud$renderTinyExperienceLevel(GuiGraphicsExtractor graphics, Font font, int experienceLevel) {
-        if (!HudConfig.INSTANCE.alwaysShowExpAndLevel) {
+        if (!HudConfig.INSTANCE.expLocatorEnabled || !HudConfig.INSTANCE.alwaysShowExpAndLevel || !HudConfig.INSTANCE.customTinyExpLevel) {
             ContextualBar.extractExperienceLevel(graphics, font, experienceLevel);
             return;
         }
         int centerX = graphics.guiWidth() / 2;
-        int levelY = graphics.guiHeight() - 35;
+        int levelY = graphics.guiHeight() - 35 - HudBarState.getExtraBarLift();
         NumberRenderer.drawTinyNumberCentered(graphics, centerX, levelY, experienceLevel, 0xFF80FF20);
     }
 
@@ -141,8 +141,10 @@ public abstract class HudMixin {
             CustomHungerHud.render(graphics);
         }
 
+        if (!cfg.expLocatorEnabled) return;
+
         int barLeftX = (graphics.guiWidth() - 182) / 2;
-        int barTopY = graphics.guiHeight() - 29;
+        int barTopY = graphics.guiHeight() - 29 - HudBarState.getExtraBarLift();
 
         Object activeKey = (this.contextualInfoBar != null) ? this.contextualInfoBar.getFirst() : null;
         String activeName = (activeKey instanceof Enum e) ? e.name() : "";

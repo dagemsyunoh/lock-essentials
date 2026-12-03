@@ -1,19 +1,20 @@
 # Lock's Essentials (`lock-essentials`)
 
 A modular, client-side quality-of-life suite for **Minecraft 26.3 (Fabric)** combining a customizable HUD overhaul, 3D
-world overlays, camera zoom and fullbright tweaks, and a unified in-game configuration menu into a single bundled mod.
+world overlays, camera zoom and fullbright tweaks, hotbar/inventory slot cycling, and a unified in-game configuration
+menu into a single bundled mod.
 
 ---
 
 ## Included Modules
 
-| Module               | ID               | Status                                     | Config File(s)                                                                  |
-|:---------------------|:-----------------|:-------------------------------------------|:--------------------------------------------------------------------------------|
-| **Lock's Core**      | `lock-core`      | Active                                     | `lock-core.json`                                                                |
-| **Lock's HUD**       | `lock-hud`       | Active                                     | `lock-hud.json`<br>`lock-hud-portraits.json`<br>`lock-hud-portrait-groups.json` |
-| **Lock's Overlays**  | `lock-overlays`  | Active                                     | `lock-overlays.json`                                                            |
-| **Lock's Tweaks**    | `lock-tweaks`    | Active                                     | `lock-tweaks.json`                                                              |
-| **Lock's Inventory** | `lock-inventory` | Included *(Placeholder — no features yet)* | —                                                                               |
+| Module               | ID               | Status | Config File(s)                                                                  |
+|:---------------------|:-----------------|:-------|:--------------------------------------------------------------------------------|
+| **Lock's Core**      | `lock-core`      | Active | `lock-core.json`                                                                |
+| **Lock's HUD**       | `lock-hud`       | Active | `lock-hud.json`<br>`lock-hud-portraits.json`<br>`lock-hud-portrait-groups.json` |
+| **Lock's Inventory** | `lock-inventory` | Active | `lock-inventory.json`                                                           |
+| **Lock's Overlays**  | `lock-overlays`  | Active | `lock-overlays.json`                                                            |
+| **Lock's Tweaks**    | `lock-tweaks`    | Active | `lock-tweaks.json`                                                              |
 
 ---
 
@@ -21,14 +22,15 @@ world overlays, camera zoom and fullbright tweaks, and a unified in-game configu
 
 ### Lock's Core (`lock-core`)
 
-* **General & Keybind:** Unified collapsible settings screen with real-time search, central keybind management, global
-  and per-module reset controls, inactive sub-option visibility modes, cross-module HUD anchor clearance, and shared
-  rendering helpers.
+* **General & Keybinds:** Unified collapsible settings screen with real-time search, separated **General** and
+  **Keybinds** categories, alphabetical module/category sorting, session-persistent collapsed states, confirmation
+  popups for global and per-module resets, inactive sub-option visibility modes, cross-module HUD anchor clearance, and
+  shared rendering helpers.
 
 ### Lock's HUD (`lock-hud`)
 
-* **Experience & Locator Bar:** Persistent XP bar and level display, locator waypoint icons with player heads, and
-  freezing/burning hazard outlines.
+* **Experience & Locator Bar:** Persistent XP bar and level display (configurable between **Custom** tiny numbers and
+  **Vanilla** font), locator waypoint icons with player heads, and freezing/burning hazard outlines.
 * **Health Points:** Tiered single-row health hearts with overflow multipliers, golden absorption overlays,
   status-effect heart coloring, and numeric HP readouts.
 * **Hunger & Saturation:** Custom hunger bar with saturation overlays, held food restoration previews, and numeric
@@ -54,6 +56,13 @@ world overlays, camera zoom and fullbright tweaks, and a unified in-game configu
 * **Target Block/Entity Information:** Inspects targeted blocks (with harvest tool check) and entities (HP bar or
   hearts, hostility colors, armor, effects) alongside customizable 3D entity portrait calibration.
 
+### Lock's Inventory (`lock-inventory`)
+
+* **Slot Cycler (`J` / `K` / `Left Alt`):** Seamlessly rotates items between your inventory columns and hotbar with
+  smooth cross-slot glide animations, single-slot or full-hotbar (`Left Alt`) cycling, an expandable 3-row whole-hotbar
+  preview that lifts surrounding HUD bars, optional `Alt + Scroll` cycling, empty-slot skipping, and a compact Vertical
+  or Horizontal side preview HUD.
+
 ### Lock's Overlays (`lock-overlays`)
 
 * **Floating Entity Health Bars:** 3D world-space entity nameplates with segmented bars or hearts, hostility coloring,
@@ -71,19 +80,16 @@ world overlays, camera zoom and fullbright tweaks, and a unified in-game configu
 * **Fullbright (`F8`):** Shader-level brightness boost for dark caves, night, and underwater with a configurable gamma
   slider (`100%–1500%`) and toggle hotkey.
 
-### Lock's Inventory (`lock-inventory`)
-* Included as an empty scaffolding module for upcoming inventory management features.
-
 ---
 
 ## Configuration & Controls
 
 * **Open Unified Settings:** Press the configured **Open Settings Key** in-game or via **Mod Menu**.
 * **Default Hotkeys:** `F6` (Light Level Overlay), `F7` (Redstone Overlay), `F8` (Toggle Fullbright), `Z` (Hold to
-  Zoom), `X` (Zoom Out), `C` (Zoom In).
+  Zoom), `X` (Zoom Out), `C` (Zoom In), `J` (Cycle Slot Down), `K` (Cycle Slot Up), `Left Alt` (Whole Hotbar Modifier).
 * **Config Files (`.minecraft/config/Lock's Configs/`):** `lock-core.json`, `lock-hud.json`, `lock-hud-portraits.json`,
-  `lock-hud-portrait-groups.json`, `lock-overlays.json`, and `lock-tweaks.json`. *(Legacy `.json` files in
-  `.minecraft/config/` are migrated automatically.)*
+  `lock-hud-portrait-groups.json`, `lock-overlays.json`, `lock-tweaks.json`, and `lock-inventory.json`. *(Legacy
+  `.json` files in `.minecraft/config/` are migrated automatically.)*
 
 ---
 

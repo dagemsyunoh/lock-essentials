@@ -23,9 +23,14 @@ import java.util.function.*;
 public abstract class BaseConfigScreen extends Screen {
     protected final Screen parent;
     protected final List<ConfigGroup> groups = new ArrayList<>();
-    private final Set<String> collapsedModules = new HashSet<>();
-    private final Set<String> collapsedGroups = new HashSet<>();
+    private static final Set<String> collapsedModules = new HashSet<>();
+    private static final Set<String> collapsedGroups = new HashSet<>();
     private ConfigListWidget list;
+
+    public static void resetCollapsedState() {
+        collapsedModules.clear();
+        collapsedGroups.clear();
+    }
     private String searchQuery = "";
     private KeyMapping rebindingKey = null;
     private Button rebindingButton = null;
@@ -59,6 +64,7 @@ public abstract class BaseConfigScreen extends Screen {
     protected void addModuleGroups(LockConfigRegistry.ModuleConfigProvider provider) {
         List<ConfigGroup> moduleGroups = new ArrayList<>();
         provider.buildGroups(this, moduleGroups);
+        moduleGroups.sort(Comparator.comparing(g -> g.title, String.CASE_INSENSITIVE_ORDER));
         String moduleName = provider.getModuleName();
         for (ConfigGroup group : moduleGroups) {
             group.moduleName = moduleName;
@@ -67,8 +73,8 @@ public abstract class BaseConfigScreen extends Screen {
     }
 
     private void toggleModuleCollapsed(String moduleName) {
-        if (!this.collapsedModules.add(moduleName)) {
-            this.collapsedModules.remove(moduleName);
+        if (!collapsedModules.add(moduleName)) {
+            collapsedModules.remove(moduleName);
         }
         this.rebuildList();
     }
@@ -101,8 +107,8 @@ public abstract class BaseConfigScreen extends Screen {
     protected abstract void onSave();
 
     private void toggleGroupCollapsed(String groupKey) {
-        if (!this.collapsedGroups.add(groupKey)) {
-            this.collapsedGroups.remove(groupKey);
+        if (!collapsedGroups.add(groupKey)) {
+            collapsedGroups.remove(groupKey);
         }
         this.rebuildList();
     }
@@ -110,6 +116,16 @@ public abstract class BaseConfigScreen extends Screen {
     @Override
     protected void init() {
         buildGroups();
+        this.groups.sort((a, b) -> {
+            boolean coreA = "Lock's Core".equals(a.moduleName);
+            boolean coreB = "Lock's Core".equals(b.moduleName);
+            if (coreA != coreB) return coreA ? -1 : 1;
+            String modA = a.moduleName != null ? a.moduleName : "";
+            String modB = b.moduleName != null ? b.moduleName : "";
+            int modCmp = String.CASE_INSENSITIVE_ORDER.compare(modA, modB);
+            if (modCmp != 0) return modCmp;
+            return String.CASE_INSENSITIVE_ORDER.compare(a.title, b.title);
+        });
 
         int searchWidth = Math.min(320, this.width - 40);
         EditBox searchBox = new EditBox(this.font, (this.width - searchWidth) / 2, 22, searchWidth, 18, Component.literal("Search settings..."));
@@ -306,7 +322,7 @@ public abstract class BaseConfigScreen extends Screen {
             }
 
             if (group.moduleName != null && !group.moduleName.isEmpty()) {
-                boolean isCollapsed = q.isEmpty() && this.collapsedModules.contains(group.moduleName);
+                boolean isCollapsed = q.isEmpty() && collapsedModules.contains(group.moduleName);
                 if (!group.moduleName.equals(currentModule)) {
                     currentModule = group.moduleName;
                     String targetModule = currentModule;
@@ -322,7 +338,7 @@ public abstract class BaseConfigScreen extends Screen {
             }
 
             String groupKey = (group.moduleName != null ? group.moduleName : "") + "::" + group.title;
-            boolean groupCollapsed = group.collapsible && q.isEmpty() && this.collapsedGroups.contains(groupKey);
+            boolean groupCollapsed = group.collapsible && q.isEmpty() && collapsedGroups.contains(groupKey);
             this.list.addConfigEntry(new CategoryHeaderEntry(
                     group.title,
                     group.collapsible,

@@ -118,13 +118,6 @@ public class InventoryConfigScreen extends BaseConfigScreen {
                 () -> DEFAULTS.slotCyclerEnabled
         ));
         cycler.add(screen.toggle(
-                "Reverse on Sneak",
-                "Hold Sneak while pressing Cycle Slot Down or Up to cycle in the opposite direction",
-                () -> cfg.slotCyclerReverseOnSneak,
-                v -> cfg.slotCyclerReverseOnSneak = v,
-                () -> DEFAULTS.slotCyclerReverseOnSneak
-        ).dependsOn(() -> cfg.slotCyclerEnabled));
-        cycler.add(screen.toggle(
                 "Skip Empty Slots",
                 "Skips empty rows in the column unless all inventory slots in that column are empty",
                 () -> cfg.slotCyclerSkipEmpty,
@@ -137,6 +130,20 @@ public class InventoryConfigScreen extends BaseConfigScreen {
                 () -> cfg.slotCyclerWholeHotbar,
                 v -> cfg.slotCyclerWholeHotbar = v,
                 () -> DEFAULTS.slotCyclerWholeHotbar
+        ).dependsOn(() -> cfg.slotCyclerEnabled));
+        cycler.add(screen.toggle(
+                "Whole Hotbar Preview",
+                "Pop up two preview rows above and below the main hotbar when holding Alt (when OFF, items slide directly inside the main hotbar)",
+                () -> cfg.slotCyclerWholeHotbarPreview,
+                v -> cfg.slotCyclerWholeHotbarPreview = v,
+                () -> DEFAULTS.slotCyclerWholeHotbarPreview
+        ).dependsOn(() -> cfg.slotCyclerEnabled));
+        cycler.add(screen.toggle(
+                "Scroll to Cycle Whole Hotbar",
+                "Use the mouse scroll wheel while holding the Whole Hotbar Modifier key (Alt) to cycle all 9 hotbar columns",
+                () -> cfg.slotCyclerScrollWhileHolding,
+                v -> cfg.slotCyclerScrollWhileHolding = v,
+                () -> DEFAULTS.slotCyclerScrollWhileHolding
         ).dependsOn(() -> cfg.slotCyclerEnabled));
         cycler.add(screen.toggle(
                 "Show Cycler HUD Slot",

@@ -16,6 +16,9 @@ public class LockCoreClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         com.lockjinns.core.config.CoreConfig.load();
+        net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.JOIN.register(
+                (_, _, _) -> com.lockjinns.core.config.BaseConfigScreen.resetCollapsedState()
+        );
 
         openConfigKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
                 "key.lock-core.config",
