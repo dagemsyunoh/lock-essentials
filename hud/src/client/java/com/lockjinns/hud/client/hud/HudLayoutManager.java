@@ -205,10 +205,7 @@ public class HudLayoutManager {
                 yield Math.max(26, Math.round(52 * scale));
             }
             case WORLD_INFO -> WorldInfoHud.getCurrentHeight(player);
-            case DURABILITY -> {
-                if (!cfg.durabilityEnabled) yield 0;
-                yield (22 + 2) * 4 - 2; // Exact 94px height of all 4 22x22 hotbar-sized armor slot frames
-            }
+            case DURABILITY -> EquipmentDurabilityHud.getCurrentHeight();
             case PICKUP -> {
                 if (!cfg.pickupEnabled || !PickupNotifierHud.hasActiveEntries()) yield 0;
                 yield PickupNotifierHud.getCurrentHeight();

@@ -3,11 +3,13 @@ plugins {
 	id 'maven-publish'
 }
 
+def baseModVersion = rootProject.version.toString()
+
 allprojects {
     apply plugin: 'net.fabricmc.fabric-loom'
     apply plugin: 'maven-publish'
 
-    version = "${rootProject.version}+mc${rootProject.minecraft_version}"
+    version = "${baseModVersion}+mc${rootProject.minecraft_version}"
     group = rootProject.group
 
     repositories {
@@ -82,9 +84,9 @@ subprojects {
     }
 
     def copyJarsTask = tasks.register('copyJarsToOut', Copy) {
+        dependsOn(tasks.matching { it.name == 'jar' })
         from(layout.buildDirectory.dir('libs')) {
-            include '*.jar'
-            exclude '*-sources.jar', '*-dev.jar'
+            include "${project.base.archivesName.get()}-${project.version}.jar"
         }
         into(rootProject.layout.projectDirectory.dir('out'))
     }
@@ -130,6 +132,18 @@ tasks.named('compileClientJava') {
 
 tasks.named('runClient') {
     dependsOn subprojects.collect { it.tasks.named('clientClasses') }
+}
+
+def copyRootJarTask = tasks.register('copyRootJarToOut', Copy) {
+    dependsOn(tasks.named('jar'))
+    from(layout.buildDirectory.dir('libs')) {
+        include "${project.base.archivesName.get()}-${project.version}.jar"
+    }
+    into(layout.projectDirectory.dir('out'))
+}
+
+tasks.named('build') {
+    finalizedBy(copyRootJarTask)
 }
 
 publishing {

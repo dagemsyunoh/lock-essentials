@@ -13,7 +13,6 @@ import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
-import java.util.EnumMap;
 import java.util.Map;
 
 public class NotificationWarningHud {
@@ -28,9 +27,9 @@ public class NotificationWarningHud {
     };
 
     private static final int MAIN_INVENTORY_SLOTS = 36;
-    private static final Map<EquipmentSlot, Integer> LAST_DURABILITY_ALERT_PCT = new EnumMap<>(EquipmentSlot.class);
+    private static final Map<String, Integer> LAST_DURABILITY_ALERT_PCT = new java.util.HashMap<>();
     private static ItemStack chestIcon = ItemStack.EMPTY;
-    private static final Map<EquipmentSlot, ItemStack> LAST_SLOT_ITEMS = new EnumMap<>(EquipmentSlot.class);
+    private static final Map<String, ItemStack> LAST_SLOT_ITEMS = new java.util.HashMap<>();
     private static ItemStack durabilityIcon = ItemStack.EMPTY;
     private static Component durabilityText = Component.empty();
     private static int durabilityTicks = 0;
@@ -139,51 +138,63 @@ public class NotificationWarningHud {
         int threshold = Mth.clamp(cfg.durabilityWarningThreshold, 1, 95);
         int step = Mth.clamp(cfg.durabilityWarningRepeatStep, 1, threshold);
 
+        java.util.Set<String> activeKeys = new java.util.HashSet<>();
         for (EquipmentSlot slot : TRACKED_SLOTS) {
-            ItemStack current = player.getItemBySlot(slot);
-            ItemStack prev = LAST_SLOT_ITEMS.getOrDefault(slot, ItemStack.EMPTY);
+            String key = "vanilla:" + slot.name();
+            activeKeys.add(key);
+            checkSlotDurability(key, player.getItemBySlot(slot), threshold, step, cfg);
+        }
+        for (ExtraEquipmentCompat.ExtraSlotItem extra : ExtraEquipmentCompat.collectDamageableItems(player)) {
+            activeKeys.add(extra.key());
+            checkSlotDurability(extra.key(), extra.stack(), threshold, step, cfg);
+        }
+        LAST_SLOT_ITEMS.keySet().retainAll(activeKeys);
+        LAST_DURABILITY_ALERT_PCT.keySet().retainAll(activeKeys);
+    }
 
-            if (current.isEmpty() || !current.isDamageableItem()) {
-                LAST_SLOT_ITEMS.put(slot, ItemStack.EMPTY);
-                LAST_DURABILITY_ALERT_PCT.remove(slot);
-                continue;
-            }
+    private static void checkSlotDurability(String key, ItemStack current, int threshold, int step, HudConfig cfg) {
+        ItemStack prev = LAST_SLOT_ITEMS.getOrDefault(key, ItemStack.EMPTY);
 
-            if (prev.isEmpty() || !ItemStack.isSameItem(current, prev)) {
-                LAST_DURABILITY_ALERT_PCT.remove(slot);
-            }
-            LAST_SLOT_ITEMS.put(slot, current.copy());
+        if (current.isEmpty() || !current.isDamageableItem()) {
+            LAST_SLOT_ITEMS.put(key, ItemStack.EMPTY);
+            LAST_DURABILITY_ALERT_PCT.remove(key);
+            return;
+        }
 
-            int max = current.getMaxDamage();
-            if (max <= 0) continue;
-            int remaining = Math.max(0, max - current.getDamageValue());
-            int pct = (int) Math.ceil((remaining * 100.0) / max);
+        if (prev.isEmpty() || !ItemStack.isSameItem(current, prev)) {
+            LAST_DURABILITY_ALERT_PCT.remove(key);
+        }
+        LAST_SLOT_ITEMS.put(key, current.copy());
 
-            if (pct > threshold) {
-                LAST_DURABILITY_ALERT_PCT.remove(slot);
-                continue;
-            }
+        int max = current.getMaxDamage();
+        if (max <= 0) return;
+        int remaining = Math.max(0, max - current.getDamageValue());
+        int pct = (int) Math.ceil((remaining * 100.0) / max);
 
-            Integer lastAlerted = LAST_DURABILITY_ALERT_PCT.get(slot);
-            boolean shouldTrigger = false;
-            if (lastAlerted == null) {
-                shouldTrigger = true;
-            } else if (pct <= lastAlerted - step) {
-                shouldTrigger = true;
-            } else if (remaining <= 3 && lastAlerted > remaining) {
-                shouldTrigger = true;
-            }
+        if (pct > threshold) {
+            LAST_DURABILITY_ALERT_PCT.remove(key);
+            return;
+        }
 
-            if (shouldTrigger) {
-                LAST_DURABILITY_ALERT_PCT.put(slot, pct);
-                durabilityIcon = current.copyWithCount(1);
-                durabilityText = Component.literal("Low Durability: ")
-                        .withStyle(ChatFormatting.RED, ChatFormatting.BOLD)
-                        .append(Component.literal(RenderUtils.resolveCleanItemName(current)).withStyle(ChatFormatting.WHITE))
-                        .append(Component.literal(" (" + pct + "% • " + remaining + "/" + max + ")").withStyle(ChatFormatting.GOLD));
-                durabilityTicks = 70;
-                queueAlertRings(cfg.durabilityWarningSound, cfg.durabilityWarningNote, cfg.durabilityWarningRings);
-            }
+        Integer lastAlerted = LAST_DURABILITY_ALERT_PCT.get(key);
+        boolean shouldTrigger = false;
+        if (lastAlerted == null) {
+            shouldTrigger = true;
+        } else if (pct <= lastAlerted - step) {
+            shouldTrigger = true;
+        } else if (remaining <= 3 && lastAlerted > remaining) {
+            shouldTrigger = true;
+        }
+
+        if (shouldTrigger) {
+            LAST_DURABILITY_ALERT_PCT.put(key, pct);
+            durabilityIcon = current.copyWithCount(1);
+            durabilityText = Component.literal("Low Durability: ")
+                    .withStyle(ChatFormatting.RED, ChatFormatting.BOLD)
+                    .append(Component.literal(RenderUtils.resolveCleanItemName(current)).withStyle(ChatFormatting.WHITE))
+                    .append(Component.literal(" (" + pct + "% • " + remaining + "/" + max + ")").withStyle(ChatFormatting.GOLD));
+            durabilityTicks = 70;
+            queueAlertRings(cfg.durabilityWarningSound, cfg.durabilityWarningNote, cfg.durabilityWarningRings);
         }
     }
 

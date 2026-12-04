@@ -3,6 +3,7 @@
   "package": "com.lockjinns.inventory.client.mixin",
   "compatibilityLevel": "JAVA_21",
   "client": [
+    "AbstractContainerScreenTooltipMixin",
     "MouseHandlerMixin"
   ],
   "injectors": {

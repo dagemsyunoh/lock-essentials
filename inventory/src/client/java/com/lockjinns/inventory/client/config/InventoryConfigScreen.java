@@ -106,13 +106,22 @@ public class InventoryConfigScreen extends BaseConfigScreen {
         super(Component.literal("Lock's Inventory Settings"), parent);
     }
 
+    private static String keyDisplayName(KeyMapping mapping, String fallback) {
+        if (mapping == null) return fallback;
+        String name = mapping.getTranslatedKeyMessage().getString();
+        return name.isBlank() ? fallback : name;
+    }
+
     public static void appendGroups(BaseConfigScreen screen, List<ConfigGroup> outGroups) {
         InventoryConfig cfg = InventoryConfig.INSTANCE;
+        String downKey = keyDisplayName(LockInventoryClient.cycleDownKey, "J");
+        String upKey = keyDisplayName(LockInventoryClient.cycleUpKey, "K");
+        String modKey = keyDisplayName(LockInventoryClient.wholeHotbarModifierKey, "Left Alt");
 
         ConfigGroup cycler = new ConfigGroup("Slot Cycler");
         cycler.add(screen.toggle(
                 "Slot Cycler",
-                "Cycle items from your inventory column into your active hotbar slot using J and K (hold Alt for whole hotbar)",
+                "Cycle items from your inventory column into your active hotbar slot using " + downKey + " and " + upKey + " (hold " + modKey + " for whole hotbar)",
                 () -> cfg.slotCyclerEnabled,
                 v -> cfg.slotCyclerEnabled = v,
                 () -> DEFAULTS.slotCyclerEnabled
@@ -133,14 +142,14 @@ public class InventoryConfigScreen extends BaseConfigScreen {
         ).dependsOn(() -> cfg.slotCyclerEnabled));
         cycler.add(screen.toggle(
                 "Whole Hotbar Preview",
-                "Pop up two preview rows above and below the main hotbar when holding Alt (when OFF, items slide directly inside the main hotbar)",
+                "Pop up two preview rows above and below the main hotbar when using " + modKey + " + " + downKey + " and " + modKey + " + " + upKey + " (when OFF, items slide directly inside the main hotbar)",
                 () -> cfg.slotCyclerWholeHotbarPreview,
                 v -> cfg.slotCyclerWholeHotbarPreview = v,
                 () -> DEFAULTS.slotCyclerWholeHotbarPreview
         ).dependsOn(() -> cfg.slotCyclerEnabled));
         cycler.add(screen.toggle(
                 "Scroll to Cycle Whole Hotbar",
-                "Use the mouse scroll wheel while holding the Whole Hotbar Modifier key (Alt) to cycle all 9 hotbar columns",
+                "Use the mouse scroll wheel while holding " + modKey + " to cycle all 9 hotbar columns",
                 () -> cfg.slotCyclerScrollWhileHolding,
                 v -> cfg.slotCyclerScrollWhileHolding = v,
                 () -> DEFAULTS.slotCyclerScrollWhileHolding
@@ -171,6 +180,44 @@ public class InventoryConfigScreen extends BaseConfigScreen {
                 () -> DEFAULTS.slotCyclerHudOnlyWhenCycling
         ).dependsOn(() -> cfg.slotCyclerEnabled && cfg.slotCyclerShowHud));
         outGroups.add(cycler);
+
+        ConfigGroup previews = new ConfigGroup("Container Tooltip Previews");
+        previews.add(screen.toggle(
+                "Container Tooltip Previews",
+                "Show visual slot grids when hovering over Shulker Boxes or Bundles in inventories",
+                () -> cfg.containerPreviewEnabled,
+                v -> cfg.containerPreviewEnabled = v,
+                () -> DEFAULTS.containerPreviewEnabled
+        ));
+        previews.add(screen.toggle(
+                "Shulker Box Preview",
+                "Render a visual 9x3 slot grid inside Shulker Box inventory tooltips",
+                () -> cfg.containerPreviewShulkerBox,
+                v -> cfg.containerPreviewShulkerBox = v,
+                () -> DEFAULTS.containerPreviewShulkerBox
+        ).dependsOn(() -> cfg.containerPreviewEnabled));
+        previews.add(screen.toggle(
+                "Hide Empty Shulker Slots",
+                "Compact the Shulker Box grid to show only occupied slots",
+                () -> cfg.containerPreviewHideEmptyShulkerSlots,
+                v -> cfg.containerPreviewHideEmptyShulkerSlots = v,
+                () -> DEFAULTS.containerPreviewHideEmptyShulkerSlots
+        ).dependsOn(() -> cfg.containerPreviewEnabled && cfg.containerPreviewShulkerBox));
+        previews.add(screen.toggle(
+                "Bundle Preview",
+                "Render a visual item grid inside Bundle inventory tooltips (replacing vanilla's bundle preview)",
+                () -> cfg.containerPreviewBundle,
+                v -> cfg.containerPreviewBundle = v,
+                () -> DEFAULTS.containerPreviewBundle
+        ).dependsOn(() -> cfg.containerPreviewEnabled));
+        previews.add(screen.toggle(
+                "Container Fill Bar",
+                "Show a color-coded capacity bar below Shulker Box and Bundle slot grids",
+                () -> cfg.containerPreviewShowShulkerBar,
+                v -> cfg.containerPreviewShowShulkerBar = v,
+                () -> DEFAULTS.containerPreviewShowShulkerBar
+        ).dependsOn(() -> cfg.containerPreviewEnabled && (cfg.containerPreviewShulkerBox || cfg.containerPreviewBundle)));
+        outGroups.add(previews);
     }
 
     @Override

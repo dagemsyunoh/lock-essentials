@@ -1,0 +1,764 @@
+package com.lockjinns.inventory.client.render;
+
+import com.lockjinns.core.render.RenderUtils;
+import com.lockjinns.inventory.client.config.InventoryConfig;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
+import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipPositioner;
+import net.minecraft.client.gui.screens.inventory.tooltip.DefaultTooltipPositioner;
+import net.minecraft.core.NonNullList;
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtOps;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
+import net.minecraft.tags.ItemTags;
+import net.minecraft.util.ARGB;
+import net.minecraft.util.Mth;
+import net.minecraft.world.Container;
+import net.minecraft.world.inventory.Slot;
+import net.minecraft.world.item.*;
+import net.minecraft.world.item.component.BundleContents;
+import net.minecraft.world.item.component.CustomData;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.ShulkerBoxBlock;
+import org.apache.commons.lang3.math.Fraction;
+import org.joml.Vector2ic;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.regex.Pattern;
+
+public final class ContainerTooltipRenderer {
+    private static final NonNullList<ItemStack> CACHED_ENDER_CHEST = NonNullList.withSize(27, ItemStack.EMPTY);
+    private static final Pattern BUNDLE_RATIO_LINE = Pattern.compile("^\\d+/\\d+\\s*\\(\\d+(?:\\.\\d+)?%\\)$");
+    private static int trackedSlotIndex = -1;
+    private static int trackedSelectionStep = -1;
+    private static String loadedEnderCacheContext = "";
+
+    private ContainerTooltipRenderer() {
+    }
+
+    private static String resolveEnderCacheContextKey(Minecraft mc) {
+        String playerUuid = mc.player != null ? mc.player.getStringUUID() : "unknown";
+        if (mc.getCurrentServer() != null) {
+            String ip = mc.getCurrentServer().ip.replaceAll("[^a-zA-Z0-9._-]", "_");
+            return "mp_" + ip + "_" + playerUuid;
+        }
+        if (mc.hasSingleplayerServer() && mc.getSingleplayerServer() != null) {
+            String worldName = mc.getSingleplayerServer().getWorldData().getLevelName().replaceAll("[^a-zA-Z0-9._-]", "_");
+            return "sp_" + worldName + "_" + playerUuid;
+        }
+        return "default_" + playerUuid;
+    }
+
+    private static java.nio.file.Path getEnderCachePath(String contextKey) {
+        return net.fabricmc.loader.api.FabricLoader.getInstance()
+                .getConfigDir()
+                .resolve("lock-inventory-enderchest")
+                .resolve(contextKey + ".nbt");
+    }
+
+    private static void ensureEnderCacheLoaded(Minecraft mc) {
+        if (mc.level == null || mc.player == null) {
+            return;
+        }
+        String ctxKey = resolveEnderCacheContextKey(mc);
+        if (ctxKey.equals(loadedEnderCacheContext)) {
+            return;
+        }
+        loadedEnderCacheContext = ctxKey;
+        for (int i = 0; i < 27; i++) {
+            CACHED_ENDER_CHEST.set(i, ItemStack.EMPTY);
+        }
+
+        java.nio.file.Path path = getEnderCachePath(ctxKey);
+        if (!java.nio.file.Files.exists(path)) {
+            return;
+        }
+        try {
+            CompoundTag root = net.minecraft.nbt.NbtIo.readCompressed(path, net.minecraft.nbt.NbtAccounter.unlimitedHeap());
+            var listOpt = root.getList("Slots");
+            if (listOpt.isEmpty()) {
+                return;
+            }
+            ListTag list = listOpt.get();
+            var ops = mc.level.registryAccess().createSerializationContext(NbtOps.INSTANCE);
+            for (int i = 0; i < list.size(); i++) {
+                var entryOpt = list.getCompound(i);
+                if (entryOpt.isEmpty()) continue;
+                CompoundTag entry = entryOpt.get();
+                int slot = entry.getInt("Slot").orElse(-1);
+                if (slot < 0 || slot >= 27) continue;
+                var stackTagOpt = entry.getCompound("Item");
+                if (stackTagOpt.isEmpty()) continue;
+                ItemStack decoded = ItemStack.CODEC.parse(ops, stackTagOpt.get()).result().orElse(ItemStack.EMPTY);
+                CACHED_ENDER_CHEST.set(slot, decoded);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static void saveEnderChestCache(Minecraft mc) {
+        if (mc.level == null || mc.player == null) {
+            return;
+        }
+        String ctxKey = resolveEnderCacheContextKey(mc);
+        loadedEnderCacheContext = ctxKey;
+        try {
+            CompoundTag root = new CompoundTag();
+            ListTag list = new ListTag();
+            var ops = mc.level.registryAccess().createSerializationContext(NbtOps.INSTANCE);
+            for (int i = 0; i < 27; i++) {
+                ItemStack stack = CACHED_ENDER_CHEST.get(i);
+                if (stack.isEmpty()) continue;
+                var encodedOpt = ItemStack.CODEC.encodeStart(ops, stack).result();
+                if (encodedOpt.isPresent() && encodedOpt.get() instanceof CompoundTag itemTag) {
+                    CompoundTag entry = new CompoundTag();
+                    entry.putInt("Slot", i);
+                    entry.put("Item", itemTag);
+                    list.add(entry);
+                }
+            }
+            root.put("Slots", list);
+            java.nio.file.Path path = getEnderCachePath(ctxKey);
+            java.nio.file.Files.createDirectories(path.getParent());
+            net.minecraft.nbt.NbtIo.writeCompressed(root, path);
+        } catch (Exception ignored) {
+        }
+    }
+
+    public static void updateEnderChestCache(Container container) {
+        Minecraft mc = Minecraft.getInstance();
+        ensureEnderCacheLoaded(mc);
+
+        int limit = Math.min(27, container.getContainerSize());
+        boolean changed = false;
+        for (int i = 0; i < 27; i++) {
+            ItemStack next = i < limit ? container.getItem(i) : ItemStack.EMPTY;
+            ItemStack prev = CACHED_ENDER_CHEST.get(i);
+            if (!ItemStack.matches(prev, next)) {
+                CACHED_ENDER_CHEST.set(i, next.copy());
+                changed = true;
+            }
+        }
+        if (changed) {
+            saveEnderChestCache(mc);
+        }
+    }
+
+    private static List<ItemStack> resolveEnderChestSlots(Minecraft mc) {
+        ensureEnderCacheLoaded(mc);
+        if (mc.player != null) {
+            Container enderInv = mc.player.getEnderChestInventory();
+            int size = enderInv.getContainerSize();
+            boolean hasLiveItems = false;
+            List<ItemStack> live = new ArrayList<>(size);
+            for (int i = 0; i < size; i++) {
+                ItemStack s = enderInv.getItem(i);
+                live.add(s);
+                if (!s.isEmpty()) {
+                    hasLiveItems = true;
+                }
+            }
+            if (hasLiveItems) {
+                updateEnderChestCache(enderInv);
+                return live;
+            }
+        }
+        return new ArrayList<>(CACHED_ENDER_CHEST);
+    }
+
+    public static void resetContainerSelection() {
+        trackedSlotIndex = -1;
+        trackedSelectionStep = -1;
+    }
+
+    public static boolean handleContainerScroll(@Nullable Slot hoveredSlot, double verticalDelta) {
+        if (hoveredSlot == null || !hoveredSlot.hasItem() || verticalDelta == 0.0) {
+            return false;
+        }
+        InventoryConfig cfg = InventoryConfig.INSTANCE;
+        if (!cfg.containerPreviewEnabled) {
+            return false;
+        }
+
+        ItemStack stack = hoveredSlot.getItem();
+        Optional<ExtractedContainer> previewOpt = extractContainerData(stack, false, -1);
+        if (previewOpt.isEmpty()) {
+            return false;
+        }
+
+        ExtractedContainer preview = previewOpt.get();
+        List<Integer> selectableDisplayIndices = new ArrayList<>();
+        for (int i = 0; i < preview.stacks().size(); i++) {
+            if (!preview.stacks().get(i).isEmpty()) {
+                selectableDisplayIndices.add(i);
+            }
+        }
+        int count = selectableDisplayIndices.size();
+        if (count == 0) {
+            return false;
+        }
+
+        if (trackedSlotIndex != hoveredSlot.index) {
+            trackedSlotIndex = hoveredSlot.index;
+            trackedSelectionStep = -1;
+        }
+
+        int step = verticalDelta > 0 ? -1 : 1;
+        int next = trackedSelectionStep + step;
+        if (next < 0) {
+            next = count - 1;
+        } else if (next >= count) {
+            next = 0;
+        }
+        trackedSelectionStep = next;
+
+        // If hovering a Bundle, also sync vanilla selection + server packet so items can be pulled out
+        BundleContents bundle = stack.get(DataComponents.BUNDLE_CONTENTS);
+        if (bundle != null && !bundle.isEmpty()) {
+            BundleContents.Mutable mutable = new BundleContents.Mutable();
+            var templates = bundle.items();
+            for (int i = templates.size() - 1; i >= 0; i--) {
+                mutable.tryInsert(templates.get(i).create());
+            }
+            mutable.toggleSelectedItem(next);
+            stack.set(DataComponents.BUNDLE_CONTENTS, mutable.toImmutable());
+
+            Minecraft mc = Minecraft.getInstance();
+            if (mc.getConnection() != null) {
+                mc.getConnection().send(new net.minecraft.network.protocol.game.ServerboundSelectBundleItemPacket(hoveredSlot.index, next));
+            }
+        }
+        return true;
+    }
+
+    public static void renderSlotPlusBadges(
+            GuiGraphicsExtractor graphics,
+            Font font,
+            List<Slot> slots,
+            ItemStack carriedStack
+    ) {
+        InventoryConfig cfg = InventoryConfig.INSTANCE;
+        if (!cfg.containerPreviewEnabled || carriedStack.isEmpty()) {
+            return;
+        }
+        for (Slot slot : slots) {
+            if (!slot.hasItem()) continue;
+            ItemStack containerStack = slot.getItem();
+            int badgeColor = evaluateInsertStatusColor(containerStack, carriedStack, cfg);
+            if (badgeColor == 0) continue;
+
+            graphics.text(font, "+", slot.x + 11, slot.y + 9, badgeColor, true);
+        }
+    }
+
+    private static int evaluateInsertStatusColor(ItemStack containerStack, ItemStack carried, InventoryConfig cfg) {
+        var container = containerStack.get(DataComponents.CONTAINER);
+        if (container != null && cfg.containerPreviewShulkerBox) {
+            if (!carried.getItem().canFitInsideContainerItems()) {
+                return 0xFFFF5555;
+            }
+            NonNullList<ItemStack> allSlots = NonNullList.withSize(27, ItemStack.EMPTY);
+            container.copyInto(allSlots);
+            return evaluateSlotListInsertColor(allSlots, carried);
+        }
+
+        BundleContents bundle = containerStack.get(DataComponents.BUNDLE_CONTENTS);
+        if (bundle != null && cfg.containerPreviewBundle) {
+            if (!carried.getItem().canFitInsideContainerItems()) {
+                return 0xFFFF5555;
+            }
+            float currentWeight = bundle.weight().map(Fraction::floatValue).result().orElse(0.0f);
+            float itemUnitWeight = 1.0f / Math.max(1, carried.getMaxStackSize());
+            if (currentWeight + itemUnitWeight > 1.0001f) {
+                return 0xFFFF5555;
+            }
+            boolean hasMatch = false;
+            for (var template : bundle.items()) {
+                ItemStack existing = template.create();
+                if (ItemStack.isSameItemSameComponents(existing, carried)) {
+                    hasMatch = true;
+                    break;
+                }
+            }
+            return hasMatch ? 0xFF55FF55 : 0xFFFFFF55;
+        }
+
+        if (containerStack.is(Items.ENDER_CHEST) && cfg.containerPreviewShulkerBox) {
+            return evaluateSlotListInsertColor(resolveEnderChestSlots(Minecraft.getInstance()), carried);
+        }
+
+        return 0;
+    }
+
+    private static int evaluateSlotListInsertColor(List<ItemStack> slots, ItemStack carried) {
+        boolean hasEmpty = false;
+        boolean hasMergeableMatch = false;
+        boolean hasAnyMatch = false;
+        for (ItemStack s : slots) {
+            if (s.isEmpty()) {
+                hasEmpty = true;
+            } else if (ItemStack.isSameItemSameComponents(s, carried)) {
+                hasAnyMatch = true;
+                if (s.getCount() < s.getMaxStackSize()) {
+                    hasMergeableMatch = true;
+                }
+            }
+        }
+        if (hasMergeableMatch || (hasAnyMatch && hasEmpty)) {
+            return 0xFF55FF55;
+        }
+        return hasEmpty ? 0xFFFFFF55 : 0xFFFF5555;
+    }
+
+    private static Optional<ExtractedContainer> extractContainerData(ItemStack stack, boolean nestedPreview) {
+        int activeStep = (!nestedPreview && trackedSlotIndex >= 0) ? trackedSelectionStep : -1;
+        return extractContainerData(stack, nestedPreview, activeStep);
+    }
+
+    private static Optional<ExtractedContainer> extractContainerData(ItemStack stack, boolean nestedPreview, int selectionStep) {
+        InventoryConfig cfg = InventoryConfig.INSTANCE;
+        if (!cfg.containerPreviewEnabled || stack.isEmpty()) {
+            return Optional.empty();
+        }
+
+        // 1. Vanilla & Modded DataComponents.CONTAINER (Shulker Boxes, NBT Chests/Barrels, modded component containers)
+        var container = stack.get(DataComponents.CONTAINER);
+        if (container != null && cfg.containerPreviewShulkerBox) {
+            NonNullList<ItemStack> allSlots = NonNullList.withSize(27, ItemStack.EMPTY);
+            container.copyInto(allSlots);
+
+            List<ItemStack> nonEmpty = new ArrayList<>();
+            for (ItemStack s : allSlots) {
+                if (!s.isEmpty()) {
+                    nonEmpty.add(s);
+                }
+            }
+            if (nonEmpty.isEmpty()) {
+                return Optional.empty();
+            }
+            float fillRatio = (!nestedPreview && cfg.containerPreviewShowShulkerBar)
+                    ? Mth.clamp(nonEmpty.size() / 27.0f, 0.0f, 1.0f)
+                    : -1.0f;
+            List<ItemStack> display = (nestedPreview || cfg.containerPreviewHideEmptyShulkerSlots) ? nonEmpty : allSlots;
+            int cols = Math.min(9, display.size());
+            int frameColor = resolveContainerFrameColor(stack, false);
+
+            return Optional.of(applyScrollSelection(display, 27, cols, false, fillRatio, frameColor, nestedPreview ? -1 : selectionStep));
+        }
+
+        // 2. Vanilla Bundles (and modded items using BUNDLE_CONTENTS)
+        BundleContents bundle = stack.get(DataComponents.BUNDLE_CONTENTS);
+        if (bundle != null && !bundle.isEmpty() && cfg.containerPreviewBundle) {
+            List<ItemStack> bundleItems = new ArrayList<>();
+            bundle.items().forEach(template -> bundleItems.add(template.create()));
+            if (bundleItems.isEmpty()) {
+                return Optional.empty();
+            }
+
+            int effectiveStep = selectionStep;
+            if (!nestedPreview && effectiveStep < 0) {
+                var selectedTemplate = bundle.getSelectedItem();
+                if (selectedTemplate != null) {
+                    ItemStack chosen = selectedTemplate.create();
+                    for (int i = 0; i < bundleItems.size(); i++) {
+                        if (ItemStack.isSameItemSameComponents(bundleItems.get(i), chosen)) {
+                            effectiveStep = i;
+                            break;
+                        }
+                    }
+                }
+            }
+
+            float fillRatio = -1.0f;
+            if (!nestedPreview && cfg.containerPreviewShowShulkerBar) {
+                float rawWeight = bundle.weight()
+                        .map(Fraction::floatValue)
+                        .result()
+                        .orElse(0.0f);
+                fillRatio = Mth.clamp(rawWeight, 0.0f, 1.0f);
+            }
+            int cols = Math.min(9, bundleItems.size());
+            int frameColor = resolveContainerFrameColor(stack, true);
+            return Optional.of(applyScrollSelection(bundleItems, bundleItems.size(), cols, true, fillRatio, frameColor, nestedPreview ? -1 : effectiveStep));
+        }
+
+        // 3. Ender Chest (live + cached player Ender Chest inventory preview)
+        if (stack.is(Items.ENDER_CHEST) && cfg.containerPreviewShulkerBox) {
+            List<ItemStack> allSlots = resolveEnderChestSlots(Minecraft.getInstance());
+            int size = allSlots.size();
+            List<ItemStack> nonEmpty = new ArrayList<>();
+            for (ItemStack s : allSlots) {
+                if (!s.isEmpty()) {
+                    nonEmpty.add(s);
+                }
+            }
+            if (!nonEmpty.isEmpty()) {
+                float fillRatio = (!nestedPreview && cfg.containerPreviewShowShulkerBar)
+                        ? Mth.clamp((float) nonEmpty.size() / size, 0.0f, 1.0f)
+                        : -1.0f;
+                List<ItemStack> display = (nestedPreview || cfg.containerPreviewHideEmptyShulkerSlots) ? nonEmpty : allSlots;
+                int cols = Math.min(9, display.size());
+                return Optional.of(applyScrollSelection(display, size, cols, false, fillRatio, 0xFF28484D, nestedPreview ? -1 : selectionStep));
+            }
+        }
+
+        // 4. Universal Modded Container Fallback (CUSTOM_DATA "Items" / "Inventory" list tags)
+        if (cfg.containerPreviewShulkerBox) {
+            CustomData customData = stack.get(DataComponents.CUSTOM_DATA);
+            if (customData != null) {
+                Optional<ExtractedContainer> modded = extractFromCustomNbt(customData.copyTag(), cfg, nestedPreview, selectionStep);
+                if (modded.isPresent()) {
+                    return modded;
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    private static ExtractedContainer applyScrollSelection(
+            List<ItemStack> display,
+            int totalSlots,
+            int cols,
+            boolean isBundle,
+            float fillRatio,
+            int frameColor,
+            int selectionStep
+    ) {
+        int selectedIndex = -1;
+        ItemStack selectedStack = ItemStack.EMPTY;
+        if (selectionStep >= 0) {
+            List<Integer> occupiedIndices = new ArrayList<>();
+            for (int i = 0; i < display.size(); i++) {
+                if (!display.get(i).isEmpty()) {
+                    occupiedIndices.add(i);
+                }
+            }
+            if (!occupiedIndices.isEmpty()) {
+                int wrapped = Math.floorMod(selectionStep, occupiedIndices.size());
+                selectedIndex = occupiedIndices.get(wrapped);
+                selectedStack = display.get(selectedIndex);
+            }
+        }
+        return new ExtractedContainer(display, totalSlots, cols, isBundle, fillRatio, frameColor, selectedIndex, selectedStack);
+    }
+
+    private static int resolveContainerFrameColor(ItemStack stack, boolean isBundle) {
+        if (isBundle) {
+            if (stack.is(ItemTags.BUNDLES)) {
+                DyeColor dye = extractDyeFromItemId(stack);
+                if (dye != null) {
+                    return 0xFF000000 | dye.getTextureDiffuseColor();
+                }
+            }
+            return 0xFF9E663B;
+        }
+        Block block = Block.byItem(stack.getItem());
+        if (block instanceof ShulkerBoxBlock shulker) {
+            DyeColor color = shulker.getColor();
+            if (color != null) {
+                return 0xFF000000 | color.getTextureDiffuseColor();
+            }
+            return 0xFF8B658B;
+        }
+        return 0xFF7B6346;
+    }
+
+    private static @Nullable DyeColor extractDyeFromItemId(ItemStack stack) {
+        String path = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath();
+        for (DyeColor color : DyeColor.values()) {
+            if (path.startsWith(color.getName() + "_")) {
+                return color;
+            }
+        }
+        return null;
+    }
+
+    private static Optional<ExtractedContainer> extractFromCustomNbt(CompoundTag tag, InventoryConfig cfg, boolean nestedPreview, int selectionStep) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null) {
+            return Optional.empty();
+        }
+        String[] listKeys = {"Items", "Inventory", "items", "inventory", "Contents", "contents"};
+        for (String key : listKeys) {
+            var listOpt = tag.getList(key);
+            if (listOpt.isEmpty()) continue;
+            ListTag itemsTag = listOpt.get();
+            if (itemsTag.isEmpty()) continue;
+            List<ItemStack> parsed = new ArrayList<>();
+            var ops = mc.level.registryAccess().createSerializationContext(NbtOps.INSTANCE);
+            for (int i = 0; i < itemsTag.size(); i++) {
+                var entryOpt = itemsTag.getCompound(i);
+                if (entryOpt.isEmpty()) continue;
+                CompoundTag itemTag = entryOpt.get();
+                ItemStack decoded = ItemStack.CODEC.parse(ops, itemTag).result().orElse(ItemStack.EMPTY);
+                if (!decoded.isEmpty()) {
+                    parsed.add(decoded);
+                }
+            }
+            if (!parsed.isEmpty()) {
+                int declaredSlots = tag.getInt("Slots").orElse(tag.getInt("Size").orElse(parsed.size()));
+                int capacity = Math.max(parsed.size(), declaredSlots);
+                float fillRatio = (!nestedPreview && cfg.containerPreviewShowShulkerBar)
+                        ? Mth.clamp((float) parsed.size() / capacity, 0.0f, 1.0f)
+                        : -1.0f;
+                int cols = Math.min(9, parsed.size());
+                return Optional.of(applyScrollSelection(parsed, capacity, cols, false, fillRatio, 0xFF7B6346, nestedPreview ? -1 : selectionStep));
+            }
+        }
+        return Optional.empty();
+    }
+
+    public static boolean tryRenderTooltip(
+            GuiGraphicsExtractor graphics,
+            Font font,
+            ItemStack stack,
+            int mouseX,
+            int mouseY
+    ) {
+        Optional<ExtractedContainer> extractedOpt = extractContainerData(stack, false);
+        if (extractedOpt.isEmpty()) {
+            return false;
+        }
+        ExtractedContainer data = extractedOpt.get();
+        Minecraft mc = Minecraft.getInstance();
+        TooltipFlag flag = mc.options.advancedItemTooltips ? TooltipFlag.Default.ADVANCED : TooltipFlag.Default.NORMAL;
+        List<Component> rawLines = stack.getTooltipLines(Item.TooltipContext.of(mc.level), mc.player, flag);
+        List<ClientTooltipComponent> components = new ArrayList<>(rawLines.size() + 1);
+        for (int i = 0; i < rawLines.size(); i++) {
+            Component line = rawLines.get(i);
+            if (i > 0 && isContainerSummaryLine(line)) {
+                continue;
+            }
+            Component sanitized = RenderUtils.sanitizeTooltipLine(line);
+            components.add(ClientTooltipComponent.create(sanitized.getVisualOrderText()));
+        }
+        int rows = (int) Math.ceil((double) data.stacks().size() / data.cols());
+        boolean showBar = InventoryConfig.INSTANCE.containerPreviewShowShulkerBar && data.fillRatio() >= 0.0f;
+        components.add(new ContainerGridTooltipComponent(
+                data.stacks(),
+                data.cols(),
+                rows,
+                showBar,
+                data.fillRatio(),
+                data.frameColor(),
+                data.selectedIndex()
+        ));
+
+        int[] resolvedBox = new int[]{-1, -1, 0, 0};
+        ClientTooltipPositioner trackingPositioner = (screenWidth, screenHeight, cursorX, cursorY, tooltipWidth, tooltipHeight) -> {
+            Vector2ic pos = DefaultTooltipPositioner.INSTANCE.positionTooltip(screenWidth, screenHeight, cursorX, cursorY, tooltipWidth, tooltipHeight);
+            resolvedBox[0] = pos.x();
+            resolvedBox[1] = pos.y();
+            resolvedBox[2] = tooltipWidth;
+            resolvedBox[3] = tooltipHeight;
+            return pos;
+        };
+
+        graphics.tooltip(
+                font,
+                components,
+                mouseX,
+                mouseY,
+                trackingPositioner,
+                stack.get(DataComponents.TOOLTIP_STYLE),
+                false
+        );
+
+        if (data.selectedIndex() >= 0 && !data.selectedStack().isEmpty() && resolvedBox[0] >= 0) {
+            graphics.nextStratum();
+            renderSelectedItemPopup(graphics, font, data.selectedStack(), resolvedBox[0], resolvedBox[1], resolvedBox[2]);
+        }
+
+        return true;
+    }
+
+    private static void renderSelectedItemPopup(
+            GuiGraphicsExtractor graphics,
+            Font font,
+            ItemStack selectedStack,
+            int tooltipX,
+            int tooltipY,
+            int tooltipW
+    ) {
+        Component itemName = selectedStack.getHoverName();
+        Optional<ExtractedContainer> nestedOpt = extractContainerData(selectedStack, true);
+
+        int textW = font.width(itemName);
+        int innerW = textW;
+        int innerH = font.lineHeight;
+
+        ExtractedContainer nested = nestedOpt.orElse(null);
+        int nestedCols = 0;
+        int nestedRows = 0;
+        int nestedFrameW = 0;
+        if (nested != null && !nested.stacks().isEmpty()) {
+            nestedCols = nested.cols();
+            nestedRows = (int) Math.ceil((double) nested.stacks().size() / nestedCols);
+            nestedFrameW = nestedCols * 18 + 8;
+            int nestedFrameH = nestedRows * 18 + 8;
+            innerW = Math.max(innerW, nestedFrameW);
+            innerH += 4 + nestedFrameH;
+        }
+
+        int padX = 3;
+        int padY = 4;
+        int popupW = (nested != null && !nested.stacks().isEmpty())
+                ? Math.max(tooltipW + 6, innerW + padX * 2)
+                : (innerW + padX * 2);
+        int popupH = innerH + padY * 2;
+        int popupX = Mth.clamp(tooltipX - 3 + ((tooltipW + 6) - popupW) / 2, 4, Math.max(4, graphics.guiWidth() - popupW - 4));
+        int popupY = Math.max(4, tooltipY - popupH - 6);
+
+        int bg = 0xF0100010;
+        int borderTop = 0x505000FF;
+        int borderBottom = 0x5028007F;
+
+        graphics.fill(popupX - 1, popupY, popupX + popupW + 1, popupY + popupH, bg);
+        graphics.fill(popupX, popupY - 1, popupX + popupW, popupY + popupH + 1, bg);
+        graphics.fill(popupX, popupY, popupX + popupW, popupY + 1, borderTop);
+        graphics.fill(popupX, popupY + popupH - 1, popupX + popupW, popupY + popupH, borderBottom);
+        graphics.fill(popupX, popupY + 1, popupX + 1, popupY + popupH - 1, borderTop);
+        graphics.fill(popupX + popupW - 1, popupY + 1, popupX + popupW, popupY + popupH - 1, borderTop);
+
+        int textX = popupX + (popupW - textW) / 2;
+        int textY = popupY + padY;
+        graphics.text(font, itemName, textX, textY, 0xFFFFFFFF, true);
+
+        if (nested != null && !nested.stacks().isEmpty()) {
+            int gridX = popupX + (popupW - nestedFrameW) / 2;
+            int gridY = textY + font.lineHeight + 4;
+            drawBeveledGrid(graphics, font, gridX, gridY, nested.stacks(), nestedCols, nestedRows, nested.frameColor(), -1);
+        }
+    }
+
+    private static boolean isContainerSummaryLine(Component line) {
+        if (line.getContents() instanceof TranslatableContents tc) {
+            String key = tc.getKey();
+            if (key.startsWith("item.container.")
+                    || key.startsWith("container.shulkerBox.")
+                    || key.startsWith("item.minecraft.bundle.")) {
+                return true;
+            }
+        }
+        String trimmed = net.minecraft.ChatFormatting.stripFormatting(line.getString()).trim();
+        return BUNDLE_RATIO_LINE.matcher(trimmed).matches() || trimmed.contains("/64 (");
+    }
+
+    private static void drawBeveledGrid(
+            GuiGraphicsExtractor graphics,
+            Font font,
+            int frameX,
+            int frameY,
+            List<ItemStack> stacks,
+            int cols,
+            int rows,
+            int frameColor,
+            int selectedIndex
+    ) {
+        int gridW = cols * 18;
+        int gridH = rows * 18;
+        int frameW = gridW + 8;
+        int frameH = gridH + 8;
+
+        int highlight = ARGB.scaleRGB(frameColor, 1.25f);
+        int shadow = ARGB.scaleRGB(frameColor, 0.55f);
+        int darkOutline = 0xFF14161D;
+
+        graphics.fill(frameX, frameY, frameX + frameW, frameY + frameH, darkOutline);
+        graphics.fill(frameX + 1, frameY + 1, frameX + frameW - 1, frameY + frameH - 1, frameColor);
+        graphics.fill(frameX + 1, frameY + 1, frameX + frameW - 2, frameY + 2, highlight);
+        graphics.fill(frameX + 1, frameY + 1, frameX + 2, frameY + frameH - 2, highlight);
+        graphics.fill(frameX + 2, frameY + frameH - 2, frameX + frameW - 1, frameY + frameH - 1, shadow);
+        graphics.fill(frameX + frameW - 2, frameY + 2, frameX + frameW - 1, frameY + frameH - 1, shadow);
+
+        int startX = frameX + 4;
+        int startY = frameY + 4;
+        int slotBg = ARGB.scaleRGB(frameColor, 0.72f);
+        int slotBorderDark = ARGB.scaleRGB(frameColor, 0.45f);
+        int slotBorderLight = ARGB.scaleRGB(frameColor, 1.12f);
+
+        for (int i = 0; i < stacks.size(); i++) {
+            int col = i % cols;
+            int row = i / cols;
+            int sx = startX + col * 18;
+            int sy = startY + row * 18;
+
+            graphics.fill(sx, sy, sx + 18, sy + 18, slotBg);
+            graphics.fill(sx, sy, sx + 17, sy + 1, slotBorderDark);
+            graphics.fill(sx, sy, sx + 1, sy + 17, slotBorderDark);
+            graphics.fill(sx + 1, sy + 17, sx + 18, sy + 18, slotBorderLight);
+            graphics.fill(sx + 17, sy + 1, sx + 18, sy + 18, slotBorderLight);
+
+            if (i == selectedIndex) {
+                graphics.fill(sx + 1, sy + 1, sx + 17, sy + 17, 0x38FFFFFF);
+            }
+
+            ItemStack slotStack = stacks.get(i);
+            if (!slotStack.isEmpty()) {
+                graphics.item(slotStack, sx + 1, sy + 1);
+                graphics.itemDecorations(font, slotStack, sx + 1, sy + 1);
+            }
+        }
+    }
+
+    public record ExtractedContainer(
+            List<ItemStack> stacks,
+            int totalSlots,
+            int cols,
+            boolean isBundle,
+            float fillRatio,
+            int frameColor,
+            int selectedIndex,
+            ItemStack selectedStack
+    ) {
+    }
+
+    @NullMarked
+    private record ContainerGridTooltipComponent(
+            List<ItemStack> stacks,
+            int cols,
+            int rows,
+            boolean showBar,
+            float fillRatio,
+            int frameColor,
+            int selectedIndex
+    ) implements ClientTooltipComponent {
+        @Override
+        public int getHeight(Font font) {
+            return 10 + rows * 18 + (showBar ? 5 : 0);
+        }
+
+        @Override
+        public int getWidth(Font font) {
+            return 8 + cols * 18;
+        }
+
+        @Override
+        public void extractImage(Font font, int x, int y, int width, int height, GuiGraphicsExtractor graphics) {
+            int frameY = y + 2;
+            int frameW = cols * 18 + 8;
+            int frameH = rows * 18 + 8;
+            drawBeveledGrid(graphics, font, x, frameY, stacks, cols, rows, frameColor, selectedIndex);
+            if (showBar) {
+                int barY = frameY + frameH + 2;
+                int bg = 0xFF090B10;
+                int fillRgb = fillRatio >= 0.999f ? 0xE03834 : (fillRatio >= 0.75f ? 0xF2B029 : 0x3EC954);
+                int fill = 0xFF000000 | fillRgb;
+                graphics.fill(x, barY, x + frameW, barY + 3, bg);
+                int fillW = Math.round((frameW - 2) * fillRatio);
+                if (fillW > 0) {
+                    graphics.fill(x + 1, barY + 1, x + 1 + fillW, barY + 2, fill);
+                }
+            }
+        }
+    }
+}

@@ -36,14 +36,15 @@ All HUD elements support customizable scaling, screen anchors, X/Y offsets, and 
   multiplier badges, empty toughness hiding, and numeric values.
 * **Bedrock Paperdoll:** Live 3D player model HUD widget with action-only visibility (sprinting, sneaking, swimming,
   gliding).
-* **Equipment & Durability:** Live gear tracker for equipped armor, held tools, totems, and ammo with icon-only,
-  percentage, or current/max modes and color-coded status.
+* **Equipment & Durability:** Live gear tracker for equipped armor, extra equipment slots (Trinkets, Accessories,
+  Curios, and modded gear slots when damageable), held tools, totems, and ammo with right-anchor text alignment,
+  icon-only/percentage/current-max modes, and color-coded status.
 * **Experience & Locator Bar:** Persistent XP bar and level display (configurable between **Custom** tiny numbers and
   **Vanilla** font), locator waypoint icons with player heads, and freezing/burning hazard outlines.
 * **Health Points:** Tiered single-row health hearts with overflow multipliers, golden absorption overlays,
   status-effect heart coloring, and numeric HP readouts.
-* **Held Item Tooltip:** Hotbar item detail popups with extended Shulker Box icon grids, slot fill bars, bundle
-  previews, food/effect summaries, and tool-durability-tick filtering.
+* **Held Item Tooltip:** Hotbar item detail popups with beveled container-tinted 9-column Shulker Box and Bundle icon
+  grids, color-coded capacity fill bars, food/effect summaries, and tool-durability-tick filtering.
 * **Hunger & Saturation:** Custom hunger bar with saturation overlays, held food restoration previews, and numeric
   hunger/saturation readouts.
 * **Item Pickup Notifier:** Compact HUD feed of recently collected items with duplicate count stacking.
@@ -62,6 +63,10 @@ All HUD elements support customizable scaling, screen anchors, X/Y offsets, and 
 
 ### Lock's Inventory (`lock-inventory`)
 
+* **Container Tooltip Previews:** Renders 9-column beveled container-tinted slot grids and color-coded capacity fill
+  bars inside inventory tooltips for Shulker Boxes, Bundles, Ender Chests (with persistent per-world/per-server disk
+  caching), and modded NBT containers, complete with color-coded `+` cursor insertion badges, full-range scroll-wheel
+  slot selection (including all 64 Bundle items), and floating selected-item/nested-container popups.
 * **Slot Cycler (`J` / `K` / `Left Alt`):** Seamlessly rotates items between your inventory columns and hotbar with
   smooth cross-slot glide animations, single-slot or full-hotbar (`Left Alt`) cycling, an expandable 3-row whole-hotbar
   preview that lifts surrounding HUD bars, optional `Alt + Scroll` cycling, empty-slot skipping, and a compact Vertical
@@ -104,4 +109,4 @@ All HUD elements support customizable scaling, screen anchors, X/Y offsets, and 
 ## Requirements & Building
 
 * **Minecraft:** `26.3` | **Mod Loader:** Fabric Loader (`>=0.20.1`) | **Java:** `25`
-* **Build from Source:** Run `./gradlew build` to generate the bundled JAR in `build/libs/`.
+* **Build from Source:** Run `./gradlew build` to generate the bundled JAR and individual module JARs in `out/`.

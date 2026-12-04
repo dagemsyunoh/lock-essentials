@@ -20,6 +20,11 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class EquipmentDurabilityHud {
+    private static int lastPanelHeight = (22 + 2) * 4 - 2;
+
+    public static int getCurrentHeight() {
+        return HudConfig.INSTANCE.durabilityEnabled ? lastPanelHeight : 0;
+    }
 
     public static void render(GuiGraphicsExtractor graphics) {
         HudConfig cfg = HudConfig.INSTANCE;
@@ -44,7 +49,12 @@ public class EquipmentDurabilityHud {
         entries.add(buildSlotEntry(player.getItemBySlot(EquipmentSlot.LEGS), cfg));
         entries.add(buildSlotEntry(player.getItemBySlot(EquipmentSlot.FEET), cfg));
 
-        // 2. Main Hand (damageable item durability, totem count, OR held ammo <same>/<total>)
+        // 2. Extra Equipment Slots (Trinkets / Accessories — only items with durability)
+        for (ExtraEquipmentCompat.ExtraSlotItem extra : ExtraEquipmentCompat.collectDamageableItems(player)) {
+            entries.add(buildSlotEntry(extra.stack(), cfg));
+        }
+
+        // 3. Main Hand (damageable item durability, totem count, OR held ammo <same>/<total>)
         ItemStack mainHand = player.getMainHandItem();
         ItemStack offHand = player.getOffhandItem();
         if (!mainHand.isEmpty()) {
@@ -59,7 +69,7 @@ public class EquipmentDurabilityHud {
             }
         }
 
-        // 3. Bow / Crossbow Ammo Row (<same ammo>/<total ammo including different types>)
+        // 4. Bow / Crossbow Ammo Row (<same ammo>/<total ammo including different types>)
         // Skip if ammo is already held in the offhand (since offhand displays its own count beside the hotbar)
         ItemStack rangedStack = ItemStack.EMPTY;
         if (mainHand.getItem() instanceof BowItem || mainHand.getItem() instanceof CrossbowItem) {
@@ -79,6 +89,7 @@ public class EquipmentDurabilityHud {
                 ? slotSize
                 : (cfg.durabilityDisplayMode != DurabilityDisplayMode.PERCENTAGE ? 68 : 52);
         int panelHeight = (slotSize + spacing) * entries.size() - spacing;
+        lastPanelHeight = panelHeight;
 
         int startX = cfg.durabilityAnchor.resolveX(graphics.guiWidth(), panelWidth, cfg.durabilityOffsetX);
         int startY = HudLayoutManager.resolveStackedY(
@@ -89,6 +100,9 @@ public class EquipmentDurabilityHud {
                 cfg.durabilityOffsetY
         );
 
+        boolean alignRight = cfg.durabilityAnchor.name().endsWith("RIGHT");
+        int slotX = alignRight ? (startX + panelWidth - slotSize) : startX;
+
         net.minecraft.resources.Identifier offhandLeftSprite =
                 net.minecraft.resources.Identifier.withDefaultNamespace("hud/hotbar_offhand_left");
 
@@ -97,11 +111,11 @@ public class EquipmentDurabilityHud {
             int y = startY + i * (slotSize + spacing);
 
             // Render exact 22x22 vanilla offhand/hotbar slot box
-            graphics.enableScissor(startX, y, startX + slotSize, y + slotSize);
+            graphics.enableScissor(slotX, y, slotX + slotSize, y + slotSize);
             graphics.blitSprite(
                     net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED,
                     offhandLeftSprite,
-                    startX,
+                    slotX,
                     y - 1,
                     29,
                     24
@@ -112,18 +126,21 @@ public class EquipmentDurabilityHud {
 
             if (entry.smallIconRow) {
                 graphics.pose().pushMatrix();
-                graphics.pose().translate((float) (startX + 6), (float) (y + 6));
+                graphics.pose().translate((float) (slotX + 6), (float) (y + 6));
                 graphics.pose().scale(0.625f, 0.625f);
                 graphics.item(entry.icon, 0, 0);
                 graphics.pose().popMatrix();
 
-                drawTinyEntryValue(graphics, startX + slotSize + 4, y + 9, entry.value, entry.secondaryValue, entry.type, 0xFFFFFFFF);
+                int textX = alignRight
+                        ? (slotX - estimateTinyWidth(entry.value, entry.secondaryValue, entry.type) - 4)
+                        : (slotX + slotSize + 4);
+                drawTinyEntryValue(graphics, textX, y + 9, entry.value, entry.secondaryValue, entry.type, 0xFFFFFFFF);
                 continue;
             }
 
-            graphics.item(entry.icon, startX + 3, y + 3);
+            graphics.item(entry.icon, slotX + 3, y + 3);
             if (entry.drawItemDecorations) {
-                graphics.itemDecorations(font, entry.icon, startX + 3, y + 3);
+                graphics.itemDecorations(font, entry.icon, slotX + 3, y + 3);
             }
 
             boolean showValue = (cfg.durabilityDisplayMode != DurabilityDisplayMode.ICON_ONLY
@@ -131,7 +148,10 @@ public class EquipmentDurabilityHud {
                     || entry.type == EntryType.TOTEM_COUNT)
                     && entry.type != EntryType.NONE;
             if (showValue) {
-                drawTinyEntryValue(graphics, startX + slotSize + 4, y + 9, entry.value, entry.secondaryValue, entry.type, entry.color);
+                int textX = alignRight
+                        ? (slotX - estimateTinyWidth(entry.value, entry.secondaryValue, entry.type) - 4)
+                        : (slotX + slotSize + 4);
+                drawTinyEntryValue(graphics, textX, y + 9, entry.value, entry.secondaryValue, entry.type, entry.color);
             }
         }
 

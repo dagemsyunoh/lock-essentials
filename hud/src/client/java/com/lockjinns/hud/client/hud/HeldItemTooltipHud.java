@@ -66,9 +66,9 @@ public class HeldItemTooltipHud {
     private static boolean tooltipShowEffectDurations = false;
     private static int tooltipDamageDotColor = 0xFF8C8C8C;
     private static List<ItemStack> tooltipContainerStacks = new ArrayList<>();
-    private static boolean tooltipIsBundle = false;
     private static int tooltipContainerExtraCount = 0;
     private static float tooltipShulkerFillRatio = -1.0f;
+    private static int tooltipContainerFrameColor = 0xFF8B658B;
     private static int tooltipTicks = 0;
     private static int lastTooltipTopY = -1;
 
@@ -213,13 +213,20 @@ public class HeldItemTooltipHud {
                 }
             } else if (bundle != null && !bundle.isEmpty()) {
                 isBundle = true;
+                if (cfg.heldItemTooltipShowShulkerBar) {
+                    float rawWeight = bundle.weight()
+                            .map(org.apache.commons.lang3.math.Fraction::floatValue)
+                            .result()
+                            .orElse(0.0f);
+                    shulkerFillRatio = Mth.clamp(rawWeight, 0.0f, 1.0f);
+                }
                 List<ItemStack> bundleItems = new ArrayList<>();
                 bundle.items().forEach(template -> bundleItems.add(template.create()));
 
                 if (cfg.heldItemTooltipShowAllContainerContents) {
                     containerStacks.addAll(bundleItems);
                 } else {
-                    int limit = Math.min(8, bundleItems.size());
+                    int limit = Math.min(9, bundleItems.size());
                     for (int i = 0; i < limit; i++) {
                         containerStacks.add(bundleItems.get(i));
                     }
@@ -227,6 +234,7 @@ public class HeldItemTooltipHud {
                 }
             }
         }
+        int frameColor = resolveHeldContainerFrameColor(stack, isBundle);
 
         boolean suppressContainerText = !containerStacks.isEmpty() || !expandedShulkerTextLines.isEmpty() || (!cfg.heldItemTooltipShowContainerContents && (stack.has(DataComponents.CONTAINER) || stack.has(DataComponents.BUNDLE_CONTENTS)));
         List<Component> extra = new ArrayList<>();
@@ -360,9 +368,9 @@ public class HeldItemTooltipHud {
         tooltipShowEffectDurations = false;
         tooltipDamageDotColor = damageDotColor;
         tooltipContainerStacks = containerStacks;
-        tooltipIsBundle = isBundle;
         tooltipContainerExtraCount = extraCount;
         tooltipShulkerFillRatio = shulkerFillRatio;
+        tooltipContainerFrameColor = frameColor;
         tooltipTicks = 55;
     }
 
@@ -417,19 +425,15 @@ public class HeldItemTooltipHud {
         int containerGridH = 0;
         if (hasContainerGrid) {
             int count = tooltipContainerStacks.size();
-            if (tooltipIsBundle) {
-                gridCols = cfg.heldItemTooltipShowAllContainerContents ? Math.min(8, count) : Math.min(4, count);
-            } else {
-                gridCols = cfg.heldItemTooltipShowAllContainerContents ? Math.min(9, count) : Math.min(5, count);
-            }
+            gridCols = cfg.heldItemTooltipShowAllContainerContents ? Math.min(9, count) : Math.min(5, count);
             gridRows = (int) Math.ceil((double) count / gridCols);
-            containerGridW = gridCols * 18;
+            containerGridW = 8 + gridCols * 18;
             if (tooltipContainerExtraCount > 0) {
                 String moreLabel = "+" + tooltipContainerExtraCount + " more";
                 containerGridW += 4 + font.width(moreLabel);
             }
-            boolean hasShulkerBar = !tooltipIsBundle && cfg.heldItemTooltipShowShulkerBar && tooltipShulkerFillRatio >= 0.0f;
-            containerGridH = 2 + gridRows * 18 + (hasShulkerBar ? 5 : 0);
+            boolean hasShulkerBar = cfg.heldItemTooltipShowShulkerBar && tooltipShulkerFillRatio >= 0.0f;
+            containerGridH = 10 + gridRows * 18 + (hasShulkerBar ? 5 : 0);
             maxTextW = Math.max(maxTextW, containerGridW);
         }
 
@@ -781,9 +785,56 @@ public class HeldItemTooltipHud {
         }
     }
 
-    private static void drawContainerGrid(GuiGraphicsExtractor graphics, Font font, int startX, int startY, int cols, int rows, int alpha) {
-        int slotBg = (Math.max(20, Math.round(0x88 * (alpha / 255.0f))) << 24) | 0x090B10;
-        int slotBorder = (Math.max(20, Math.round(0x99 * (alpha / 255.0f))) << 24) | 0x2B3242;
+    private static int resolveHeldContainerFrameColor(ItemStack stack, boolean isBundle) {
+        if (isBundle) {
+            if (stack.is(net.minecraft.tags.ItemTags.BUNDLES)) {
+                String path = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem()).getPath();
+                for (net.minecraft.world.item.DyeColor color : net.minecraft.world.item.DyeColor.values()) {
+                    if (path.startsWith(color.getName() + "_")) {
+                        return 0xFF000000 | color.getTextureDiffuseColor();
+                    }
+                }
+            }
+            return 0xFF9E663B;
+        }
+        net.minecraft.world.level.block.Block block = net.minecraft.world.level.block.Block.byItem(stack.getItem());
+        if (block instanceof net.minecraft.world.level.block.ShulkerBoxBlock shulker) {
+            net.minecraft.world.item.DyeColor color = shulker.getColor();
+            if (color != null) {
+                return 0xFF000000 | color.getTextureDiffuseColor();
+            }
+            return 0xFF8B658B;
+        }
+        return 0xFF7B6346;
+    }
+
+    private static void drawContainerGrid(GuiGraphicsExtractor graphics, Font font, int frameX, int frameY, int cols, int rows, int alpha) {
+        int gridW = cols * 18;
+        int gridH = rows * 18;
+        int frameW = gridW + 8;
+        int frameH = gridH + 8;
+
+        int baseRgb = tooltipContainerFrameColor & 0x00FFFFFF;
+        int highlightRgb = net.minecraft.util.ARGB.scaleRGB(0xFF000000 | baseRgb, 1.25f) & 0x00FFFFFF;
+        int shadowRgb = net.minecraft.util.ARGB.scaleRGB(0xFF000000 | baseRgb, 0.55f) & 0x00FFFFFF;
+
+        int mainCol = (alpha << 24) | baseRgb;
+        int highlight = (alpha << 24) | highlightRgb;
+        int shadow = (alpha << 24) | shadowRgb;
+        int darkOutline = (alpha << 24) | 0x14161D;
+
+        graphics.fill(frameX, frameY, frameX + frameW, frameY + frameH, darkOutline);
+        graphics.fill(frameX + 1, frameY + 1, frameX + frameW - 1, frameY + frameH - 1, mainCol);
+        graphics.fill(frameX + 1, frameY + 1, frameX + frameW - 2, frameY + 2, highlight);
+        graphics.fill(frameX + 1, frameY + 1, frameX + 2, frameY + frameH - 2, highlight);
+        graphics.fill(frameX + 2, frameY + frameH - 2, frameX + frameW - 1, frameY + frameH - 1, shadow);
+        graphics.fill(frameX + frameW - 2, frameY + 2, frameX + frameW - 1, frameY + frameH - 1, shadow);
+
+        int startX = frameX + 4;
+        int startY = frameY + 4;
+        int slotBg = (alpha << 24) | (net.minecraft.util.ARGB.scaleRGB(0xFF000000 | baseRgb, 0.72f) & 0x00FFFFFF);
+        int slotBorderDark = (alpha << 24) | (net.minecraft.util.ARGB.scaleRGB(0xFF000000 | baseRgb, 0.45f) & 0x00FFFFFF);
+        int slotBorderLight = (alpha << 24) | (net.minecraft.util.ARGB.scaleRGB(0xFF000000 | baseRgb, 1.12f) & 0x00FFFFFF);
 
         for (int i = 0; i < tooltipContainerStacks.size(); i++) {
             int col = i % cols;
@@ -791,11 +842,11 @@ public class HeldItemTooltipHud {
             int sx = startX + col * 18;
             int sy = startY + row * 18;
 
-            graphics.fill(sx, sy, sx + 17, sy + 17, slotBg);
-            graphics.fill(sx, sy, sx + 17, sy + 1, slotBorder);
-            graphics.fill(sx, sy + 16, sx + 17, sy + 17, slotBorder);
-            graphics.fill(sx, sy + 1, sx + 1, sy + 16, slotBorder);
-            graphics.fill(sx + 16, sy + 1, sx + 17, sy + 16, slotBorder);
+            graphics.fill(sx, sy, sx + 18, sy + 18, slotBg);
+            graphics.fill(sx, sy, sx + 17, sy + 1, slotBorderDark);
+            graphics.fill(sx, sy, sx + 1, sy + 17, slotBorderDark);
+            graphics.fill(sx + 1, sy + 17, sx + 18, sy + 18, slotBorderLight);
+            graphics.fill(sx + 17, sy + 1, sx + 18, sy + 18, slotBorderLight);
 
             ItemStack slotStack = tooltipContainerStacks.get(i);
             if (!slotStack.isEmpty()) {
@@ -806,21 +857,20 @@ public class HeldItemTooltipHud {
 
         if (tooltipContainerExtraCount > 0) {
             String moreLabel = "+" + tooltipContainerExtraCount + " more";
-            int textX = startX + cols * 18 + 4;
-            int textY = startY + ((rows * 18) - 8) / 2;
+            int textX = frameX + frameW + 4;
+            int textY = frameY + (frameH - 8) / 2;
             graphics.text(font, moreLabel, textX, textY, (alpha << 24) | 0xA0A8B8, true);
         }
 
-        if (!tooltipIsBundle && HudConfig.INSTANCE.heldItemTooltipShowShulkerBar && tooltipShulkerFillRatio >= 0.0f) {
-            int barW = cols * 18 - 1;
-            int barY = startY + rows * 18 + 1;
+        if (HudConfig.INSTANCE.heldItemTooltipShowShulkerBar && tooltipShulkerFillRatio >= 0.0f) {
+            int barY = frameY + frameH + 2;
             int bg = (alpha << 24) | 0x090B10;
             int fillRgb = tooltipShulkerFillRatio >= 0.999f ? 0xE03834 : (tooltipShulkerFillRatio >= 0.75f ? 0xF2B029 : 0x3EC954);
             int fill = (alpha << 24) | fillRgb;
-            graphics.fill(startX, barY, startX + barW, barY + 3, bg);
-            int fillW = Math.round((barW - 2) * tooltipShulkerFillRatio);
+            graphics.fill(frameX, barY, frameX + frameW, barY + 3, bg);
+            int fillW = Math.round((frameW - 2) * tooltipShulkerFillRatio);
             if (fillW > 0) {
-                graphics.fill(startX + 1, barY + 1, startX + 1 + fillW, barY + 2, fill);
+                graphics.fill(frameX + 1, barY + 1, frameX + 1 + fillW, barY + 2, fill);
             }
         }
     }
@@ -854,7 +904,6 @@ public class HeldItemTooltipHud {
         tooltipDamageDurationTicks = 0;
         tooltipShowEffectDurations = false;
         tooltipContainerStacks.clear();
-        tooltipIsBundle = false;
         tooltipContainerExtraCount = 0;
         tooltipShulkerFillRatio = -1.0f;
         tooltipTicks = 0;

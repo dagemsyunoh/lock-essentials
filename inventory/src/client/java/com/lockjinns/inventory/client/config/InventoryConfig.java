@@ -25,11 +25,27 @@ public class InventoryConfig {
     public boolean slotCyclerHudHorizontal = false; // false = Vertical, true = Horizontal
     public boolean slotCyclerHudOnlyWhenCycling = false; // false = Always visible, true = Fade out after cycling
 
+    // ==========================================
+    // 2. Container Tooltip Previews
+    // ==========================================
+    public boolean containerPreviewEnabled = true;
+    public boolean containerPreviewShulkerBox = true;
+    public boolean containerPreviewHideEmptyShulkerSlots = false;
+    public boolean containerPreviewShowShulkerBar = true;
+    public boolean containerPreviewBundle = true;
+
     public static void load() {
         if (Files.exists(CONFIG_PATH)) {
             try {
-                InventoryConfig loaded = GSON.fromJson(Files.readString(CONFIG_PATH), InventoryConfig.class);
+                String rawJson = Files.readString(CONFIG_PATH);
+                InventoryConfig loaded = GSON.fromJson(rawJson, InventoryConfig.class);
                 if (loaded != null) {
+                    if (!rawJson.contains("\"containerPreviewEnabled\"")) {
+                        loaded.containerPreviewEnabled = true;
+                        loaded.containerPreviewShulkerBox = true;
+                        loaded.containerPreviewShowShulkerBar = true;
+                        loaded.containerPreviewBundle = true;
+                    }
                     INSTANCE = loaded;
                 }
             } catch (Exception ignored) {
