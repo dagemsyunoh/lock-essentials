@@ -195,6 +195,30 @@ public class TweaksConfigScreen extends BaseConfigScreen {
                 () -> DEFAULTS.fullbrightGammaPercent
         ).dependsOn(() -> cfg.fullbrightEnabled));
         outGroups.add(fullbright);
+
+        ConfigGroup boats = new ConfigGroup("Boat Tweaks");
+        boats.add(screen.toggle(
+                "Boat Hands Free",
+                "Allows attacking, mining, using items, and interacting with blocks/entities while rowing a boat",
+                () -> cfg.boatHandsFree,
+                v -> cfg.boatHandsFree = v,
+                () -> DEFAULTS.boatHandsFree
+        ));
+        boats.add(screen.toggle(
+                "Boat Item View",
+                "Keeps your held items, shield, and first-person hands visible while rowing a boat",
+                () -> cfg.boatItemView,
+                v -> cfg.boatItemView = v,
+                () -> DEFAULTS.boatItemView
+        ));
+        boats.add(screen.toggle(
+                "Boat View 360",
+                "Unlocks full 360-degree horizontal camera rotation while riding in a boat",
+                () -> cfg.boatView360,
+                v -> cfg.boatView360 = v,
+                () -> DEFAULTS.boatView360
+        ));
+        outGroups.add(boats);
     }
 
     @Override

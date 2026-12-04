@@ -84,9 +84,19 @@ public class HudConfig {
     public boolean durabilityWarningEnabled = true;
     public int durabilityWarningThreshold = 20;
     public int durabilityWarningRepeatStep = 5;
+    public WarningSoundType durabilityWarningSound = WarningSoundType.BELL;
+    public int durabilityWarningNote = 20; // 0-24 vanilla note block clicks (18 = F#4)
+    public int durabilityWarningRings = 1; // 0 = off, 1-3 rings
     public boolean inventoryWarningEnabled = true;
     public int inventoryWarningThreshold = 90;
     public int inventoryWarningRepeatStep = 5;
+    public WarningSoundType inventoryWarningSound = WarningSoundType.BELL;
+    public int inventoryWarningNote = 20; // 0-24 vanilla note block clicks (20 = G#4)
+    public int inventoryWarningRings = 1; // 0 = off, 1-3 rings
+    public int warningScale = 90;
+    public ScreenAnchor warningAnchor = ScreenAnchor.BOTTOM_CENTER;
+    public int warningOffsetX = 0;
+    public int warningOffsetY = 0;
 
     // ==========================================
     // 9. Held Item Tooltip
@@ -176,11 +186,25 @@ public class HudConfig {
             }
         }
         INSTANCE.paperdollScale = clampScale(INSTANCE.paperdollScale);
+        if (INSTANCE.durabilityWarningSound == null) {
+            INSTANCE.durabilityWarningSound = WarningSoundType.BELL;
+        }
+        INSTANCE.durabilityWarningNote = Mth.clamp(INSTANCE.durabilityWarningNote, 0, 24);
+        INSTANCE.durabilityWarningRings = Mth.clamp(INSTANCE.durabilityWarningRings, 0, 3);
+        if (INSTANCE.inventoryWarningSound == null) {
+            INSTANCE.inventoryWarningSound = WarningSoundType.CHIME;
+        }
+        INSTANCE.inventoryWarningNote = Mth.clamp(INSTANCE.inventoryWarningNote, 0, 24);
+        INSTANCE.inventoryWarningRings = Mth.clamp(INSTANCE.inventoryWarningRings, 0, 3);
+        INSTANCE.warningScale = clampScale(INSTANCE.warningScale);
         INSTANCE.heldItemTooltipScale = clampScale(INSTANCE.heldItemTooltipScale);
         INSTANCE.effectsScale = clampScale(INSTANCE.effectsScale);
         INSTANCE.pickupScale = clampScale(INSTANCE.pickupScale);
         INSTANCE.infoPanelScale = clampScale(INSTANCE.infoPanelScale);
         INSTANCE.targetInfoScale = clampScale(INSTANCE.targetInfoScale);
+        if (INSTANCE.warningAnchor == null) {
+            INSTANCE.warningAnchor = ScreenAnchor.BOTTOM_CENTER;
+        }
         if (INSTANCE.targetBlockContentsMode == null) {
             INSTANCE.targetBlockContentsMode = BlockContentsDisplayMode.BOTH;
         }

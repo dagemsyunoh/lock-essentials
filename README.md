@@ -30,10 +30,12 @@ menu into a single bundled mod.
 
 ### Lock's HUD (`lock-hud`)
 
+All HUD elements support customizable scaling, screen anchors, X/Y offsets, and automatic collision-free stacking:
+
 * **Armor & Toughness:** Tiered single-row armor and toughness shields with material-based armor coloring, overflow
   multiplier badges, empty toughness hiding, and numeric values.
-* **Bedrock Paperdoll:** Scalable 3D player model HUD widget with action-only visibility (sprinting, sneaking, swimming,
-  gliding) and customizable screen anchor/offsets.
+* **Bedrock Paperdoll:** Live 3D player model HUD widget with action-only visibility (sprinting, sneaking, swimming,
+  gliding).
 * **Equipment & Durability:** Live gear tracker for equipped armor, held tools, totems, and ammo with icon-only,
   percentage, or current/max modes and color-coded status.
 * **Experience & Locator Bar:** Persistent XP bar and level display (configurable between **Custom** tiny numbers and
@@ -44,14 +46,12 @@ menu into a single bundled mod.
   previews, food/effect summaries, and tool-durability-tick filtering.
 * **Hunger & Saturation:** Custom hunger bar with saturation overlays, held food restoration previews, and numeric
   hunger/saturation readouts.
-* **Item Pickup Notifier:** Customizable HUD feed of recently collected items with duplicate stacking and anchor/offset
-  controls.
+* **Item Pickup Notifier:** Compact HUD feed of recently collected items with duplicate count stacking.
 * **Mount Health:** Right-to-left custom mount hearts supporting single-row multiplier stacking or multi-row display
   with numeric HP readouts.
 * **Notification Warnings:** Configurable threshold alerts and repeat intervals for low equipment durability and filling
-  inventory slots.
-* **Status Effects:** Anchorable active status effect cards featuring shrinking timer bars, `MM:SS` countdown text, or
-  both.
+  inventory slots with independent Note Block instruments, 0–24 note pitches, and 0–3 ring counts.
+* **Status Effects:** Active status effect cards featuring shrinking timer bars, `MM:SS` countdown text, or both.
 * **Target Block/Entity Information:** Inspects targeted blocks (harvest tool check, Chiseled Bookshelf slot grids,
   exact GUI layouts and live fuel/brew gauges for ≤9-slot containers, merged Large Chest/container stacks with
   ellipsis overflow, Lectern pages, Jukeboxes, Decorated/Flower Pots, Redstone states/delays/modes, and merged Piston
@@ -79,6 +79,10 @@ menu into a single bundled mod.
 
 ### Lock's Tweaks (`lock-tweaks`)
 
+* **Boat Tweaks:** Client-side boat quality-of-life options with separate toggles for **Boat Hands Free** (attack,
+  mine, use items, and interact with blocks/entities while rowing), **Boat Item View** (keep held items, shields, and
+  first-person hands visible while rowing), and **Boat View 360** (full 360-degree horizontal camera rotation inside
+  boats and rafts).
 * **Camera Zoom (`Z`):** Smoothly zooms your camera view with `x2`–`x16` presets, dynamic `X`/`C` and scroll-wheel
   magnification controls, smooth camera movement, and a configurable tiny-number HUD multiplier badge.
 * **Fullbright (`F8`):** Shader-level brightness boost for dark caves, night, and underwater with a configurable gamma

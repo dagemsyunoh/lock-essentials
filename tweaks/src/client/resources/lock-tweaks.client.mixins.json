@@ -3,6 +3,8 @@
   "package": "com.lockjinns.tweaks.client.mixin",
   "compatibilityLevel": "JAVA_25",
   "client": [
+    "BoatItemInteractionsMixin",
+    "BoatView360Mixin",
     "GameRendererZoomMixin",
     "LightmapFullbrightMixin",
     "MouseHandlerZoomMixin"

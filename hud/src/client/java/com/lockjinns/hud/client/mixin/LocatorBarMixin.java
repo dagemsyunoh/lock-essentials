@@ -45,13 +45,17 @@ public abstract class LocatorBarMixin implements ContextualBar {
 
     @Inject(method = "extractRenderState", at = @At("HEAD"), cancellable = true)
     protected void lockhud$renderPlayerHeadsOnLocator(GuiGraphicsExtractor graphics, DeltaTracker deltaTracker, CallbackInfo ci) {
+        var player = this.minecraft.player;
+        if (player == null || player.isCreative() || player.isSpectator()) {
+            ci.cancel();
+            return;
+        }
         if (!HudConfig.INSTANCE.expLocatorEnabled || !HudConfig.INSTANCE.locatorPlayerHeads) return;
 
-        int top = this.top(this.minecraft.getWindow());
+        int top = this.top(this.minecraft.getWindow()) - com.lockjinns.hud.client.hud.HudBarState.getExtraBarLift();
         Entity cameraEntity = this.minecraft.getCameraEntity();
-        var player = this.minecraft.player;
         var level = this.minecraft.level;
-        if (cameraEntity != null && player != null && level != null) {
+        if (cameraEntity != null && level != null) {
             var connection = player.connection;
             TickRateManager tickRateManager = level.tickRateManager();
             PartialTickSupplier partialTickSupplier = (entity) -> deltaTracker.getGameTimeDeltaPartialTick(!tickRateManager.isEntityFrozen(entity));

@@ -187,7 +187,11 @@ public class PickupNotifierHud {
 
     public static int getCurrentHeight() {
         if (ENTRIES.isEmpty()) return 0;
-        return ENTRIES.size() * ICON_SIZE + Math.max(0, ENTRIES.size() - 1) * ENTRY_GAP;
+        float scale = (HudConfig.INSTANCE.pickupScale <= 0 ? 100 : HudConfig.INSTANCE.pickupScale) / 100.0f;
+        int padY = 2;
+        int cardH = ICON_SIZE + padY * 2;
+        int baseH = ENTRIES.size() * cardH + Math.max(0, ENTRIES.size() - 1) * (ENTRY_GAP + 2);
+        return Math.round(baseH * scale);
     }
 
     public static void render(GuiGraphicsExtractor graphics) {
@@ -206,95 +210,70 @@ public class PickupNotifierHud {
         Font font = mc.font;
         int screenWidth = graphics.guiWidth();
         int screenHeight = graphics.guiHeight();
+        float scale = (cfg.pickupScale <= 0 ? 100 : cfg.pickupScale) / 100.0f;
+        boolean alignRight = cfg.pickupAnchor.name().endsWith("RIGHT");
+        boolean alignLeft = cfg.pickupAnchor.name().endsWith("LEFT");
+        boolean isSideCorner = alignLeft || alignRight;
 
-        // Keep panel strictly clear of the hotbar (hotbar spans center +/- 91px, plus offhand slot 29px on left)
         int hotbarHalfWidth = 98;
         int sideClearance = Math.max(64, (screenWidth / 2) - hotbarHalfWidth - 8);
-        int panelWidth = Math.min(135, sideClearance);
-        int maxTextWidth = Math.max(36, panelWidth - ICON_SIZE - ICON_GAP);
+        int maxTextWidth = isSideCorner
+                ? Math.max(36, Math.min(135, sideClearance) - ICON_SIZE - ICON_GAP)
+                : Math.max(120, screenWidth - 40);
 
-        // Pre-wrap each entry's label so multi-line entries compute exact panel height without overlapping
         List<WrappedEntry> wrappedEntries = new ArrayList<>(ENTRIES.size());
-        int totalPanelHeight = 0;
+        int totalBaseHeight = 0;
+        int maxBaseWidth = 0;
+        int padX = 4;
+        int padY = 2;
 
-        for (int i = 0; i < ENTRIES.size(); i++) {
+        for (int i = 0; i != ENTRIES.size(); i++) {
             PickupEntry entry = ENTRIES.get(i);
             String rawLabel = "+" + entry.count + " " + RenderUtils.resolveCleanItemName(entry.stack);
             List<FormattedCharSequence> lines = font.split(Component.literal(rawLabel), maxTextWidth);
-            int entryHeight = Math.max(ICON_SIZE, lines.size() * LINE_HEIGHT);
-
-            wrappedEntries.add(new WrappedEntry(entry, lines, entryHeight));
-            totalPanelHeight += entryHeight;
-            if (i < ENTRIES.size() - 1) {
-                totalPanelHeight += ENTRY_GAP;
+            int innerHeight = Math.max(ICON_SIZE, lines.size() * LINE_HEIGHT);
+            int maxLineW = 0;
+            for (FormattedCharSequence line : lines) {
+                maxLineW = Math.max(maxLineW, font.width(line));
             }
+            int boxW = padX * 2 + ICON_SIZE + ICON_GAP + maxLineW;
+            int boxH = innerHeight + padY * 2;
+            maxBaseWidth = Math.max(maxBaseWidth, boxW);
+            totalBaseHeight += boxH;
+            if (i != ENTRIES.size() - 1) {
+                totalBaseHeight += ENTRY_GAP + 2;
+            }
+            wrappedEntries.add(new WrappedEntry(entry, lines, innerHeight, maxLineW));
         }
 
-        int baseX = cfg.pickupAnchor.resolveX(screenWidth, panelWidth, cfg.pickupOffsetX);
+        int scaledPanelW = Math.round(maxBaseWidth * scale);
+        int scaledPanelH = Math.round(totalBaseHeight * scale);
+        int baseX = cfg.pickupAnchor.resolveX(screenWidth, scaledPanelW, cfg.pickupOffsetX);
         int baseY = HudLayoutManager.resolveStackedY(
                 HudLayoutManager.Module.PICKUP,
                 cfg.pickupAnchor,
                 screenHeight,
-                totalPanelHeight,
+                scaledPanelH,
                 cfg.pickupOffsetY
         );
-// Clamp horizontally if anchored at bottom so it never overlaps the hotbar or offhand slot
-        boolean isBottom = cfg.pickupAnchor.name().startsWith("BOTTOM");
-        boolean alignRight = cfg.pickupAnchor.name().endsWith("RIGHT");
-        boolean alignLeft = cfg.pickupAnchor.name().endsWith("LEFT");
-        if (isBottom) {
-            int hotbarLeft = (screenWidth / 2) - 120; // Includes offhand slot clearance
-            int hotbarRight = (screenWidth / 2) + 95;
-            if (alignRight && baseX < hotbarRight) {
-                baseX = hotbarRight;
-            } else if (alignLeft && (baseX + panelWidth) > hotbarLeft) {
-                baseX = Math.max(4, hotbarLeft - panelWidth);
-            }
-        }
+        baseX = HudLayoutManager.clampBottomClearanceX(cfg.pickupAnchor, screenWidth, baseX, scaledPanelW);
+
         int currentY = baseY;
         for (WrappedEntry wrapped : wrappedEntries) {
             PickupEntry entry = wrapped.entry;
             float alphaRatio = entry.ticksRemaining < 15 ? (entry.ticksRemaining / 15.0f) : 1.0f;
-            int alpha = Math.max(25, Math.round(alphaRatio * 255.0f));
-            int textColor = (alpha << 24) | 0x00FFFFFF;
-            int textBlockHeight = wrapped.lines.size() * LINE_HEIGHT;
-            int textStartY = currentY + Math.max(0, (wrapped.height - textBlockHeight) / 2) + 1;
-            int iconY = currentY + Math.max(0, (wrapped.height - ICON_SIZE) / 2);
-
-            int maxLineW = 0;
-            for (FormattedCharSequence line : wrapped.lines) {
-                maxLineW = Math.max(maxLineW, font.width(line));
-            }
-            int contentW = ICON_SIZE + ICON_GAP + maxLineW;
-            int padX = 4;
-            int padY = 2;
-            int boxW = contentW + padX * 2;
             int boxH = wrapped.height + padY * 2;
-            int boxX = alignRight ? (baseX + panelWidth - boxW) : baseX;
-            int boxY = currentY - padY;
-
-            HeldItemTooltipHud.drawCard(graphics, boxX, boxY, boxW, boxH, alphaRatio, 0x3A4152);
-
-            if (alignRight) {
-                int rightEdge = baseX + panelWidth - padX;
-                graphics.item(entry.stack, rightEdge - ICON_SIZE, iconY);
-                for (int lineIdx = 0; lineIdx < wrapped.lines.size(); lineIdx++) {
-                    FormattedCharSequence line = wrapped.lines.get(lineIdx);
-                    int lineWidth = font.width(line);
-                    graphics.text(font, line, rightEdge - ICON_SIZE - ICON_GAP - lineWidth, textStartY + lineIdx * LINE_HEIGHT, textColor, true);
-                }
-            } else {
-                int leftEdge = baseX + padX;
-                graphics.item(entry.stack, leftEdge, iconY);
-                for (int lineIdx = 0; lineIdx < wrapped.lines.size(); lineIdx++) {
-                    FormattedCharSequence line = wrapped.lines.get(lineIdx);
-                    graphics.text(font, line, leftEdge + ICON_SIZE + ICON_GAP, textStartY + lineIdx * LINE_HEIGHT, textColor, true);
-                }
-            }
-            currentY += wrapped.height + ENTRY_GAP + 2;
+            HudLayoutManager.drawScaledNotificationCard(
+                    graphics, font, baseX, currentY, scaledPanelW, scale,
+                    alignLeft, alignRight, entry.stack, wrapped.lines,
+                    wrapped.height, wrapped.maxLineW, alphaRatio, 0x3A4152
+            );
+            currentY += Math.round((boxH + ENTRY_GAP + 2) * scale);
         }
     }
-    private record WrappedEntry(PickupEntry entry, List<FormattedCharSequence> lines, int height) {}
+
+    private record WrappedEntry(PickupEntry entry, List<FormattedCharSequence> lines, int height, int maxLineW) {
+    }
     private static class PickupEntry {
         final Identifier itemId;
         final ItemStack stack;

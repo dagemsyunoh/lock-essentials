@@ -8,7 +8,6 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
-import net.minecraft.sounds.SoundEvents;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ItemStack;
@@ -42,6 +41,11 @@ public class NotificationWarningHud {
     private static int inventoryTicks = 0;
 
     private static LocalPlayer trackedPlayer = null;
+    private static int pendingRings = 0;
+    private static int ringDelayTicks = 0;
+    private static com.lockjinns.hud.client.config.WarningSoundType activeRingSound = com.lockjinns.hud.client.config.WarningSoundType.BELL;
+    private static int activeRingBaseNote = 18;
+    private static int previewGeneration = 0;
 
     public static void tick(Minecraft mc) {
         LocalPlayer player = mc.player;
@@ -55,8 +59,70 @@ public class NotificationWarningHud {
         }
 
         HudConfig cfg = HudConfig.INSTANCE;
+        tickRingSequence(player);
         tickDurability(player, cfg);
         tickInventory(player, cfg);
+    }
+
+    public static void previewAlertSound(com.lockjinns.hud.client.config.WarningSoundType sound, int note, int rings) {
+        int count = Mth.clamp(rings, 0, 3);
+        int gen = ++previewGeneration;
+        if (count == 0) {
+            return;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        var resolved = sound != null ? sound : com.lockjinns.hud.client.config.WarningSoundType.BELL;
+        float pitch = noteToPitch(note);
+
+        for (int i = 0; i != count; i++) {
+            long delayMs = i * 150L; // 150ms = 3 game ticks
+            Runnable playTask = () -> {
+                if (previewGeneration == gen) {
+                    mc.getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(
+                            resolved.getSoundEvent(),
+                            pitch,
+                            0.85f
+                    ));
+                }
+            };
+            if (delayMs == 0L) {
+                playTask.run();
+            } else {
+                java.util.concurrent.CompletableFuture.runAsync(
+                        playTask,
+                        java.util.concurrent.CompletableFuture.delayedExecutor(delayMs, java.util.concurrent.TimeUnit.MILLISECONDS, mc)
+                );
+            }
+        }
+    }
+
+    private static void queueAlertRings(com.lockjinns.hud.client.config.WarningSoundType sound, int note, int rings) {
+        int count = Mth.clamp(rings, 0, 3);
+        if (count <= 0) {
+            return;
+        }
+        activeRingSound = sound != null ? sound : com.lockjinns.hud.client.config.WarningSoundType.BELL;
+        activeRingBaseNote = Mth.clamp(note, 0, 24);
+        pendingRings = count;
+        ringDelayTicks = 0;
+    }
+
+    private static float noteToPitch(int note) {
+        int clamped = Mth.clamp(note, 0, 24);
+        return (float) Math.pow(2.0, (clamped - 12) / 12.0);
+    }
+
+    private static void tickRingSequence(LocalPlayer player) {
+        if (pendingRings <= 0) {
+            return;
+        }
+        if (ringDelayTicks > 0) {
+            ringDelayTicks--;
+            return;
+        }
+        player.playSound(activeRingSound.getSoundEvent(), 0.85f, noteToPitch(activeRingBaseNote));
+        pendingRings--;
+        ringDelayTicks = 3;
     }
 
     private static void tickDurability(LocalPlayer player, HudConfig cfg) {
@@ -116,7 +182,7 @@ public class NotificationWarningHud {
                         .append(Component.literal(RenderUtils.resolveCleanItemName(current)).withStyle(ChatFormatting.WHITE))
                         .append(Component.literal(" (" + pct + "% • " + remaining + "/" + max + ")").withStyle(ChatFormatting.GOLD));
                 durabilityTicks = 70;
-                player.playSound(SoundEvents.NOTE_BLOCK_BASS.value(), 0.75f, 0.7f);
+                queueAlertRings(cfg.durabilityWarningSound, cfg.durabilityWarningNote, cfg.durabilityWarningRings);
             }
         }
     }
@@ -174,26 +240,118 @@ public class NotificationWarningHud {
                     .append(Component.literal(occupied + "/" + MAIN_INVENTORY_SLOTS + " slots (" + pct + "%)")
                             .withStyle(ChatFormatting.WHITE));
             inventoryTicks = 70;
-            player.playSound(SoundEvents.NOTE_BLOCK_PLING.value(), 0.65f, isFull ? 0.65f : 0.85f);
+            queueAlertRings(cfg.inventoryWarningSound, cfg.inventoryWarningNote, cfg.inventoryWarningRings);
         }
+    }
+
+    private static int computeMaxTextWidth(int screenWidth, boolean isSideCorner) {
+        if (!isSideCorner) {
+            return Math.max(120, screenWidth - 40);
+        }
+        int hotbarHalfWidth = 98;
+        int sideClearance = Math.max(64, (screenWidth / 2) - hotbarHalfWidth - 8);
+        return Math.max(36, Math.min(135, sideClearance) - 20);
+    }
+
+    public static int getCurrentHeight() {
+        Minecraft mc = Minecraft.getInstance();
+        HudConfig cfg = HudConfig.INSTANCE;
+        boolean showInv = cfg.inventoryWarningEnabled && inventoryTicks != 0 && !inventoryText.getString().isEmpty();
+        boolean showDur = cfg.durabilityWarningEnabled && durabilityTicks != 0 && !durabilityText.getString().isEmpty();
+        if (!showInv && !showDur) return 0;
+
+        Font font = mc.font;
+        int screenWidth = mc.getWindow().getGuiScaledWidth();
+        var anchor = cfg.warningAnchor != null ? cfg.warningAnchor : com.lockjinns.core.config.ScreenAnchor.BOTTOM_CENTER;
+        boolean isSideCorner = anchor.name().endsWith("LEFT") || anchor.name().endsWith("RIGHT");
+        int maxTextWidth = computeMaxTextWidth(screenWidth, isSideCorner);
+
+        int invH = showInv ? (Math.max(16, font.split(inventoryText, maxTextWidth).size() * 10) + 4) : 0;
+        int durH = showDur ? (Math.max(16, font.split(durabilityText, maxTextWidth).size() * 10) + 4) : 0;
+        int totalBaseH = invH + durH + ((showInv && showDur) ? 5 : 0);
+        float scale = (cfg.warningScale <= 0 ? 100 : cfg.warningScale) / 100.0f;
+        return Math.round(totalBaseH * scale);
     }
 
     public static void render(GuiGraphicsExtractor graphics) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player == null || mc.gui.screen() != null) return;
+        if (mc.player == null || mc.gui.screen() != null) {
+            HudLayoutManager.resetModule(HudLayoutManager.Module.WARNINGS);
+            return;
+        }
 
         HudConfig cfg = HudConfig.INSTANCE;
+        boolean showInv = cfg.inventoryWarningEnabled && inventoryTicks != 0 && !inventoryText.getString().isEmpty();
+        boolean showDur = cfg.durabilityWarningEnabled && durabilityTicks != 0 && !durabilityText.getString().isEmpty();
+        if (!showInv && !showDur) {
+            HudLayoutManager.resetModule(HudLayoutManager.Module.WARNINGS);
+            return;
+        }
+
         Font font = mc.font;
         int screenWidth = graphics.guiWidth();
         int screenHeight = graphics.guiHeight();
+        float scale = (cfg.warningScale <= 0 ? 100 : cfg.warningScale) / 100.0f;
+        var anchor = cfg.warningAnchor != null ? cfg.warningAnchor : com.lockjinns.core.config.ScreenAnchor.BOTTOM_CENTER;
+        boolean isBottom = anchor.name().startsWith("BOTTOM");
+        boolean alignRight = anchor.name().endsWith("RIGHT");
+        boolean alignLeft = anchor.name().endsWith("LEFT");
+        boolean isSideCorner = alignLeft || alignRight;
 
-        int bottomAnchorY = HeldItemTooltipHud.computeHotbarClearanceY(mc, cfg, screenHeight);
-        int tooltipTopY = HeldItemTooltipHud.getActiveTooltipTopY();
-        if (tooltipTopY > 0) {
-            bottomAnchorY = Math.min(bottomAnchorY, tooltipTopY - 4);
+        // Exact 1:1 PickupNotifierHud dimensions at 100% scale
+        int iconSize = 16;
+        int iconGap = 4;
+        int lineHeight = 10;
+        int padX = 4;
+        int padY = 2;
+        int cardGap = 5;
+
+        int maxTextWidth = computeMaxTextWidth(screenWidth, isSideCorner);
+        var invLines = showInv ? font.split(inventoryText, maxTextWidth) : java.util.List.<net.minecraft.util.FormattedCharSequence>of();
+        var durLines = showDur ? font.split(durabilityText, maxTextWidth) : java.util.List.<net.minecraft.util.FormattedCharSequence>of();
+
+        int invInnerH = showInv ? Math.max(iconSize, invLines.size() * lineHeight) : 0;
+        int durInnerH = showDur ? Math.max(iconSize, durLines.size() * lineHeight) : 0;
+        int invBaseH = showInv ? (invInnerH + padY * 2) : 0;
+        int durBaseH = showDur ? (durInnerH + padY * 2) : 0;
+
+        int invMaxLineW = 0;
+        for (var line : invLines) invMaxLineW = Math.max(invMaxLineW, font.width(line));
+        int durMaxLineW = 0;
+        for (var line : durLines) durMaxLineW = Math.max(durMaxLineW, font.width(line));
+
+        int invBaseW = showInv ? (padX * 2 + iconSize + iconGap + invMaxLineW) : 0;
+        int durBaseW = showDur ? (padX * 2 + iconSize + iconGap + durMaxLineW) : 0;
+
+        int maxScaledW = Math.round(Math.max(invBaseW, durBaseW) * scale);
+        int totalBaseH = invBaseH + durBaseH + ((showInv && showDur) ? cardGap : 0);
+        int totalScaledH = Math.round(totalBaseH * scale);
+
+        int groupX = anchor.resolveX(screenWidth, maxScaledW, cfg.warningOffsetX);
+        int groupY = HudLayoutManager.resolveStackedY(
+                HudLayoutManager.Module.WARNINGS,
+                anchor,
+                screenHeight,
+                totalScaledH,
+                cfg.warningOffsetY
+        );
+        groupX = HudLayoutManager.clampBottomClearanceX(anchor, screenWidth, groupX, maxScaledW);
+
+        int scaledGap = Math.round(cardGap * scale);
+        int invScaledH = Math.round(invBaseH * scale);
+        int durScaledH = Math.round(durBaseH * scale);
+
+        int invY;
+        int durY;
+        if (isBottom) {
+            durY = showDur ? (groupY + totalScaledH - durScaledH) : groupY;
+            invY = showInv ? (durY - (showDur ? (scaledGap + invScaledH) : invScaledH)) : groupY;
+        } else {
+            invY = groupY;
+            durY = showDur ? (invY + (showInv ? (invScaledH + scaledGap) : 0)) : groupY;
         }
 
-        if (cfg.inventoryWarningEnabled && inventoryTicks > 0 && !inventoryText.getString().isEmpty()) {
+        if (showInv) {
             if (chestIcon.isEmpty()) {
                 chestIcon = new ItemStack(Items.CHEST);
             }
@@ -202,45 +360,38 @@ public class NotificationWarningHud {
             int borderColor = isFull
                     ? (pulse ? 0xD94848 : 0x8A2B2B)
                     : (pulse ? 0xE5A93B : 0x996E22);
-            bottomAnchorY = renderWarningCard(graphics, font, screenWidth, bottomAnchorY, chestIcon, inventoryText, inventoryTicks, borderColor) - 4;
+            renderWarningCard(graphics, font, groupX, invY, maxScaledW, scale, alignLeft, alignRight, chestIcon, invLines, invInnerH, invMaxLineW, inventoryTicks, borderColor);
         }
 
-        if (cfg.durabilityWarningEnabled && durabilityTicks > 0 && !durabilityText.getString().isEmpty()) {
+        if (showDur) {
             boolean pulse = (durabilityTicks / 5) % 2 == 0;
             int borderColor = pulse ? 0xD94848 : 0x8A2B2B;
-            renderWarningCard(graphics, font, screenWidth, bottomAnchorY, durabilityIcon, durabilityText, durabilityTicks, borderColor);
+            renderWarningCard(graphics, font, groupX, durY, maxScaledW, scale, alignLeft, alignRight, durabilityIcon, durLines, durInnerH, durMaxLineW, durabilityTicks, borderColor);
         }
     }
 
-    private static int renderWarningCard(
+    private static void renderWarningCard(
             GuiGraphicsExtractor graphics,
             Font font,
-            int screenWidth,
-            int bottomY,
+            int groupX,
+            int boxY,
+            int maxScaledW,
+            float scale,
+            boolean alignLeft,
+            boolean alignRight,
             ItemStack icon,
-            Component text,
+            java.util.List<net.minecraft.util.FormattedCharSequence> lines,
+            int innerHeight,
+            int maxLineW,
             int ticksRemaining,
             int borderColor
     ) {
         float alphaRatio = ticksRemaining < 15 ? (ticksRemaining / 15.0f) : 1.0f;
-        int alpha = Math.max(25, Math.round(alphaRatio * 255.0f));
-
-        int textW = font.width(text);
-        int iconW = 16;
-        int gap = 4;
-        int padX = 6;
-        int padY = 3;
-        int boxW = padX * 2 + iconW + gap + textW;
-        int boxH = padY * 2 + iconW;
-
-        int boxX = (screenWidth - boxW) / 2;
-        int boxY = bottomY - boxH;
-
-        HeldItemTooltipHud.drawCard(graphics, boxX, boxY, boxW, boxH, alphaRatio, borderColor);
-        graphics.item(icon, boxX + padX, boxY + padY);
-        graphics.text(font, text, boxX + padX + iconW + gap, boxY + padY + 4, (alpha << 24) | 0x00FFFFFF, true);
-
-        return boxY;
+        HudLayoutManager.drawScaledNotificationCard(
+                graphics, font, groupX, boxY, maxScaledW, scale,
+                alignLeft, alignRight, icon, lines,
+                innerHeight, maxLineW, alphaRatio, borderColor
+        );
     }
 
     private static void reset() {
@@ -256,5 +407,7 @@ public class NotificationWarningHud {
         inventoryTicks = 0;
 
         trackedPlayer = null;
+        pendingRings = 0;
+        ringDelayTicks = 0;
     }
 }

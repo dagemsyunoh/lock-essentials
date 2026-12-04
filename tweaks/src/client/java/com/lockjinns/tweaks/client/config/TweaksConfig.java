@@ -34,6 +34,13 @@ public class TweaksConfig {
     public boolean fullbrightEnabled = false;
     public int fullbrightGammaPercent = 1000; // 100% - 1500% (1000% = 10.0 gamma)
 
+    // ==========================================
+    // 3. Boat Tweaks
+    // ==========================================
+    public boolean boatHandsFree = true;
+    public boolean boatItemView = true;
+    public boolean boatView360 = true;
+
     public static void load() {
         if (Files.exists(CONFIG_PATH)) {
             try {

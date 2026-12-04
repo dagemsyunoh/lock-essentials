@@ -338,7 +338,11 @@ public class LockHudClient implements ClientModInitializer {
                             renderExperienceBarLayer(state.mc, graphics, tickCounter, overlayExperienceBar, !state.chargingJump);
                         }
 
-                        boolean shouldRenderLocatorIcons = state.hasWaypoints && (state.showLoc || !state.chargingJump);
+                        boolean canShowContextualBar = state.mc.gameMode != null
+                                && state.mc.gameMode.hasExperience()
+                                && !state.player.isCreative()
+                                && !state.player.isSpectator();
+                        boolean shouldRenderLocatorIcons = canShowContextualBar && state.hasWaypoints && (state.showLoc || !state.chargingJump);
                         if (shouldRenderLocatorIcons) {
                             renderLocatorIconsLayer(state.mc, graphics, tickCounter, state.cfg, vanillaLocatorBar);
                         }
@@ -391,7 +395,6 @@ public class LockHudClient implements ClientModInitializer {
                     HudConfig cfg = HudConfig.INSTANCE;
                     float targetScale = 0.75f * (Mth.clamp(cfg.targetInfoScale, 50, 200) / 100.0f);
                     float worldInfoScale = 0.80f * (Mth.clamp(cfg.infoPanelScale, 50, 200) / 100.0f);
-                    float pickupScale = Mth.clamp(cfg.pickupScale, 50, 200) / 100.0f;
 
                     renderScaledHud(graphics, cfg.targetInfoAnchor, targetScale, () -> TargetInfoHud.render(graphics));
                     renderScaledHud(graphics, cfg.infoPanelAnchor, worldInfoScale, () -> WorldInfoHud.render(graphics));
@@ -400,7 +403,7 @@ public class LockHudClient implements ClientModInitializer {
                     EquipmentDurabilityHud.renderOffhandOverlay(graphics);
                     HeldItemTooltipHud.render(graphics);
                     NotificationWarningHud.render(graphics);
-                    renderScaledHud(graphics, cfg.pickupAnchor, pickupScale, () -> PickupNotifierHud.render(graphics));
+                    PickupNotifierHud.render(graphics);
                 }
         );
     }

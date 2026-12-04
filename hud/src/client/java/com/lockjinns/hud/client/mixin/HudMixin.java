@@ -64,7 +64,10 @@ public abstract class HudMixin {
     @Inject(method = "extractHotbarAndDecorations", at = @At("HEAD"))
     protected void lockhud$updateBarLiftState(CallbackInfo ci) {
         HudConfig cfg = HudConfig.INSTANCE;
-        boolean canExp = this.minecraft.player != null
+        var player = this.minecraft.player;
+        boolean canExp = player != null
+                && !player.isCreative()
+                && !player.isSpectator()
                 && this.minecraft.gameMode != null
                 && this.minecraft.gameMode.hasExperience();
 

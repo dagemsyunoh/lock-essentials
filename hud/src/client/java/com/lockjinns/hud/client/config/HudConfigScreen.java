@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import com.lockjinns.core.config.BaseConfigScreen;
 import com.lockjinns.core.config.LockConfigRegistry;
 import com.lockjinns.hud.client.hud.HeldItemTooltipHud;
+import com.lockjinns.hud.client.hud.NotificationWarningHud;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
@@ -133,9 +134,51 @@ public class HudConfigScreen extends BaseConfigScreen {
             }
         }, () -> DEFAULTS.durabilityWarningThreshold).dependsOn(() -> cfg.durabilityWarningEnabled));
         warnings.add(screen.intSlider("Durability Warn Every", "Repeats low-durability alert after each percentage spent (max = Durability Threshold)", 1, () -> Math.max(1, cfg.durabilityWarningThreshold), "%", () -> cfg.durabilityWarningRepeatStep, v -> cfg.durabilityWarningRepeatStep = v, () -> DEFAULTS.durabilityWarningRepeatStep).dependsOn(() -> cfg.durabilityWarningEnabled));
+        warnings.add(screen.intSlider("Durability Sound Rings", "Number of note-block rings for low durability alerts (0 = Off, 1–3 = Rings)", 0, () -> 3, " rings", () -> cfg.durabilityWarningRings, v -> {
+            if (cfg.durabilityWarningRings != v) {
+                cfg.durabilityWarningRings = v;
+                NotificationWarningHud.previewAlertSound(cfg.durabilityWarningSound, cfg.durabilityWarningNote, cfg.durabilityWarningRings);
+            }
+        }, () -> DEFAULTS.durabilityWarningRings).dependsOn(() -> cfg.durabilityWarningEnabled));
+        warnings.add(screen.enumCycle("Durability Instrument", "Note-block instrument played for low durability alerts", WarningSoundType.values(), WarningSoundType::getDisplayName, () -> cfg.durabilityWarningSound, v -> {
+            if (cfg.durabilityWarningSound != v) {
+                cfg.durabilityWarningSound = v;
+                NotificationWarningHud.previewAlertSound(cfg.durabilityWarningSound, cfg.durabilityWarningNote, cfg.durabilityWarningRings);
+            }
+        }, () -> DEFAULTS.durabilityWarningSound).dependsOn(() -> cfg.durabilityWarningEnabled && cfg.durabilityWarningRings != 0));
+        warnings.add(screen.intSlider("Durability Note", "Note-block pitch clicks (0–24, identical to right-clicking a Note Block)", 0, () -> 24, " note", () -> cfg.durabilityWarningNote, v -> {
+            if (cfg.durabilityWarningNote != v) {
+                cfg.durabilityWarningNote = v;
+                NotificationWarningHud.previewAlertSound(cfg.durabilityWarningSound, cfg.durabilityWarningNote, cfg.durabilityWarningRings);
+            }
+        }, () -> DEFAULTS.durabilityWarningNote).dependsOn(() -> cfg.durabilityWarningEnabled && cfg.durabilityWarningRings != 0));
+
         warnings.add(screen.toggle("Inventory Full Warning", "Alerts you when your inventory slots fill past the configured threshold", () -> cfg.inventoryWarningEnabled, v -> cfg.inventoryWarningEnabled = v, () -> DEFAULTS.inventoryWarningEnabled));
         warnings.add(screen.scaleSlider("Inventory Threshold", "Occupied inventory percentage that triggers the alert (100% = full only)", 50, 100, () -> cfg.inventoryWarningThreshold, v -> cfg.inventoryWarningThreshold = v, () -> DEFAULTS.inventoryWarningThreshold).dependsOn(() -> cfg.inventoryWarningEnabled));
         warnings.add(screen.intSlider("Inventory Warn Every", "Repeats alert as more inventory slots fill up", 1, () -> 25, "%", () -> cfg.inventoryWarningRepeatStep, v -> cfg.inventoryWarningRepeatStep = v, () -> DEFAULTS.inventoryWarningRepeatStep).dependsOn(() -> cfg.inventoryWarningEnabled));
+        warnings.add(screen.intSlider("Inventory Sound Rings", "Number of note-block rings for inventory full alerts (0 = Off, 1–3 = Rings)", 0, () -> 3, " rings", () -> cfg.inventoryWarningRings, v -> {
+            if (cfg.inventoryWarningRings != v) {
+                cfg.inventoryWarningRings = v;
+                NotificationWarningHud.previewAlertSound(cfg.inventoryWarningSound, cfg.inventoryWarningNote, cfg.inventoryWarningRings);
+            }
+        }, () -> DEFAULTS.inventoryWarningRings).dependsOn(() -> cfg.inventoryWarningEnabled));
+        warnings.add(screen.enumCycle("Inventory Instrument", "Note-block instrument played for inventory full alerts", WarningSoundType.values(), WarningSoundType::getDisplayName, () -> cfg.inventoryWarningSound, v -> {
+            if (cfg.inventoryWarningSound != v) {
+                cfg.inventoryWarningSound = v;
+                NotificationWarningHud.previewAlertSound(cfg.inventoryWarningSound, cfg.inventoryWarningNote, cfg.inventoryWarningRings);
+            }
+        }, () -> DEFAULTS.inventoryWarningSound).dependsOn(() -> cfg.inventoryWarningEnabled && cfg.inventoryWarningRings != 0));
+        warnings.add(screen.intSlider("Inventory Note", "Note-block pitch clicks (0–24, identical to right-clicking a Note Block)", 0, () -> 24, " note", () -> cfg.inventoryWarningNote, v -> {
+            if (cfg.inventoryWarningNote != v) {
+                cfg.inventoryWarningNote = v;
+                NotificationWarningHud.previewAlertSound(cfg.inventoryWarningSound, cfg.inventoryWarningNote, cfg.inventoryWarningRings);
+            }
+        }, () -> DEFAULTS.inventoryWarningNote).dependsOn(() -> cfg.inventoryWarningEnabled && cfg.inventoryWarningRings != 0));
+
+        warnings.add(screen.scaleSlider("Size Scale", "Scales warning notifications from 50% to 200%", 50, 200, () -> cfg.warningScale, v -> cfg.warningScale = v, () -> DEFAULTS.warningScale).dependsOn(() -> cfg.durabilityWarningEnabled || cfg.inventoryWarningEnabled));
+        warnings.add(screen.anchor("Screen corner or edge anchor for warning notifications", () -> cfg.warningAnchor, v -> cfg.warningAnchor = v, () -> DEFAULTS.warningAnchor).dependsOn(() -> cfg.durabilityWarningEnabled || cfg.inventoryWarningEnabled));
+        warnings.add(screen.offset("X Offset", "Horizontal pixel offset from anchor", () -> cfg.warningOffsetX, v -> cfg.warningOffsetX = v, () -> DEFAULTS.warningOffsetX).dependsOn(() -> cfg.durabilityWarningEnabled || cfg.inventoryWarningEnabled));
+        warnings.add(screen.offset("Y Offset", "Vertical pixel offset from anchor", () -> cfg.warningOffsetY, v -> cfg.warningOffsetY = v, () -> DEFAULTS.warningOffsetY).dependsOn(() -> cfg.durabilityWarningEnabled || cfg.inventoryWarningEnabled));
         outGroups.add(warnings);
         // 9. Held Item Tooltip
         ConfigGroup heldTooltip = new ConfigGroup("Held Item Tooltip");
