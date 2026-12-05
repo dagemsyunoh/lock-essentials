@@ -55,15 +55,18 @@ All HUD elements support customizable scaling, screen anchors, X/Y offsets, and 
 * **Status Effects:** Active status effect cards featuring shrinking timer bars, `MM:SS` countdown text, or both.
 * **Target Block/Entity Information:** Comprehensive Jade-style block and entity inspection alongside customizable 3D
   entity portrait calibration:
-  * **Containers & Machines:** Exact GUI layouts and live fuel/progress gauges for Furnaces, Smokers, Blast Furnaces,
-    Brewing Stands, Alloy Smelters (such as BetterEnd's End Stone Smelter), Hoppers (with locked state), Crafters (with
-    disabled slots), Dispensers/Droppers, and Campfires, plus **automatic GUI slot coordinate capture** for any custom
-    modded machine, merged Large Chest/container stacks with ellipsis overflow, Lectern pages, Jukeboxes,
-    Decorated/Flower Pots, Wooden Shelves, Chiseled Bookshelf slot grids (with individual slot hover and enchanted book
-    names), and `"What could it be?"` indicators for unopened loot-table containers.
-  * **Multiplayer Server Sync & Persistence:** Asynchronous per-server/per-world NBT caching (`lock-hud-containers/`)
-    for opened containers and native **Bookshelf Inspector** server-protocol compatibility for live Chiseled Bookshelf,
-    Lectern, and Wooden Shelf inspection without requiring the client mod.
+  * **Containers & Machines:** Exact GUI slot layouts for Furnaces, Smokers, Blast Furnaces (with live cooking progress
+    bars when in singleplayer or connected to a Jade-enabled server), Brewing Stands, Alloy Smelters (such as
+    BetterEnd's
+    End Stone Smelter), Hoppers (with locked state), Crafters (with disabled slots), Dispensers/Droppers, and
+    Campfires, plus **automatic GUI slot coordinate capture** for any custom modded machine, merged Large
+    Chest/container stacks with ellipsis overflow, Lectern pages, Jukeboxes, Decorated/Flower Pots, Wooden Shelves,
+    Chiseled Bookshelf slot grids (with individual slot hover and enchanted book names), and `"What could it be?"`
+    indicators for unopened loot-table containers.
+  * **Multiplayer Server Sync & Persistence:** Native **Jade** (`jade:request_block` / `jade:receive_data`) and
+    **Bookshelf Inspector** server-protocol compatibility for live container, furnace, and bookshelf syncing without
+    requiring either client mod, backed by asynchronous per-server/per-world NBT caching (`lock-hud-containers/`) for
+    opened containers.
   * **Technical & World Blocks:** Harvest tool and tier checks (`✔` / `✖`), crop/stem/wart/berry/cocoa/pitcher growth
     percentages, Beehive bee counts and honey levels, Composter fill levels, Redstone power/delays/comparator modes,
     merged Piston Heads, Mob Spawner entity types, Command Block stored commands, and Trial Spawner state, ominous

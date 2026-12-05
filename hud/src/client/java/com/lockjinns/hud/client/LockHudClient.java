@@ -198,10 +198,13 @@ public class LockHudClient implements ClientModInitializer {
         HudConfig.load();
         LockConfigRegistry.register(HudConfigScreen.PROVIDER);
         BookshelfInspectorCompat.registerPayloads();
+        JadeCompat.registerPayloads();
 
-        net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register((_, _) ->
-                BookshelfInspectorCompat.onDisconnect()
-        );
+        net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register((_, _) -> {
+            BookshelfInspectorCompat.onDisconnect();
+            JadeCompat.onDisconnect();
+        });
+
 
         net.fabricmc.fabric.api.event.player.UseBlockCallback.EVENT.register((player, world, hand, hitResult) -> {
             if (world instanceof ClientLevel clientLevel) {
@@ -224,6 +227,7 @@ public class LockHudClient implements ClientModInitializer {
             NotificationWarningHud.tick(client);
             TargetInfoHud.tickCache(client);
             BookshelfInspectorCompat.tick(client);
+            JadeCompat.tick(client);
         });
 
 

@@ -54,7 +54,178 @@ public class TargetInfoHud {
     private static float smoothedPanelH = 0.0f;
     private static long lastFrameMs = 0L;
 
+    private static final Map<String, FurnaceProgressData> JADE_FURNACE_PROGRESS = new HashMap<>();
     private static final Map<String, List<ItemStack>> OPENED_CONTAINER_CACHE = new HashMap<>();
+
+    public static void applyJadeServerBlockData(ClientLevel level, BlockPos pos, net.minecraft.nbt.CompoundTag tag) {
+        if (level == null || pos == null || tag == null || tag.isEmpty()) return;
+        Minecraft mc = Minecraft.getInstance();
+        ensureContainerCacheLoaded(mc);
+        var ops = level.registryAccess().createSerializationContext(net.minecraft.nbt.NbtOps.INSTANCE);
+
+        net.minecraft.world.level.block.entity.BlockEntity be = level.getBlockEntity(pos);
+        int defaultSize = (be instanceof net.minecraft.world.Container c) ? c.getContainerSize() : 27;
+        if (defaultSize <= 0) defaultSize = 27;
+
+        String posKey = level.dimension().identifier() + "|" + pos.asLong();
+        List<ItemStack> parsedSlots = null;
+
+        // 1. Decode Jade's FurnaceProvider$Data ("minecraft:furnace" -> CompoundTag via NbtOps OR ByteArrayTag via StreamCodec)
+        net.minecraft.nbt.Tag rawFurnaceTag = tag.get("minecraft:furnace");
+        if (rawFurnaceTag instanceof net.minecraft.nbt.CompoundTag fTag) {
+            int spent = fTag.getIntOr("progress", 0);
+            int total = fTag.getIntOr("total", 200);
+            if (spent > 0 && total > 0) {
+                JADE_FURNACE_PROGRESS.put(posKey, new FurnaceProgressData(spent, total, System.currentTimeMillis()));
+            } else {
+                JADE_FURNACE_PROGRESS.remove(posKey);
+            }
+            var invOpt = fTag.getList("inventory");
+            if (invOpt.isPresent()) {
+                parsedSlots = new ArrayList<>(Math.max(3, defaultSize));
+                for (int i = 0; i < invOpt.get().size(); i++) {
+                    var itemCompOpt = invOpt.get().getCompound(i);
+                    ItemStack decoded = itemCompOpt.map(compoundTag -> ItemStack.OPTIONAL_CODEC.parse(ops, compoundTag).result().orElse(ItemStack.EMPTY)).orElse(ItemStack.EMPTY);
+                    parsedSlots.add(decoded);
+                }
+            }
+        } else if (rawFurnaceTag instanceof net.minecraft.nbt.ByteArrayTag byteArrTag && byteArrTag.getAsByteArray().length > 0) {
+            io.netty.buffer.ByteBuf rawBuf = io.netty.buffer.Unpooled.wrappedBuffer(byteArrTag.getAsByteArray());
+            try {
+                net.minecraft.network.RegistryFriendlyByteBuf regBuf =
+                        new net.minecraft.network.RegistryFriendlyByteBuf(rawBuf, level.registryAccess());
+                int spent = net.minecraft.network.codec.ByteBufCodecs.VAR_INT.decode(regBuf);
+                int total = net.minecraft.network.codec.ByteBufCodecs.VAR_INT.decode(regBuf);
+                if (spent > 0 && total > 0) {
+                    JADE_FURNACE_PROGRESS.put(posKey, new FurnaceProgressData(spent, total, System.currentTimeMillis()));
+                } else {
+                    JADE_FURNACE_PROGRESS.remove(posKey);
+                }
+                List<ItemStack> inv = ItemStack.OPTIONAL_LIST_STREAM_CODEC.decode(regBuf);
+                parsedSlots = new ArrayList<>(Math.max(3, defaultSize));
+                parsedSlots.addAll(inv);
+                while (parsedSlots.size() < defaultSize) {
+                    parsedSlots.add(ItemStack.EMPTY);
+                }
+            } catch (Throwable t) {
+                org.slf4j.LoggerFactory.getLogger("lock-hud-jade").warn("[LockHUD] Failed to decode Jade furnace tag: {}", rawFurnaceTag, t);
+            } finally {
+                rawBuf.release();
+            }
+        } else if (rawFurnaceTag != null) {
+            org.slf4j.LoggerFactory.getLogger("lock-hud-jade").info("[LockHUD] Unexpected minecraft:furnace tag type {}: {}", rawFurnaceTag.getClass().getSimpleName(), rawFurnaceTag);
+        }
+
+        // 2. Decode Jade's ItemStorageProvider ("jade:item_storage" -> CompoundTag OR ByteArrayTag)
+        if (parsedSlots == null) {
+            net.minecraft.nbt.Tag rawStorageTag = tag.get("jade:item_storage");
+            if (rawStorageTag instanceof net.minecraft.nbt.CompoundTag sTag) {
+                var groupsOpt = sTag.getList("value");
+                if (groupsOpt.isPresent()) {
+                    parsedSlots = new ArrayList<>(defaultSize);
+                    for (int g = 0; g < groupsOpt.get().size(); g++) {
+                        var groupCompOpt = groupsOpt.get().getCompound(g);
+                        if (groupCompOpt.isEmpty()) continue;
+                        var viewsOpt = groupCompOpt.get().getList("views");
+                        if (viewsOpt.isEmpty()) continue;
+                        for (int v = 0; v < viewsOpt.get().size(); v++) {
+                            var itemCompOpt = viewsOpt.get().getCompound(v);
+                            if (itemCompOpt.isEmpty()) continue;
+                            ItemStack decoded = ItemStack.OPTIONAL_CODEC.parse(ops, itemCompOpt.get()).result().orElse(ItemStack.EMPTY);
+                            if (!decoded.isEmpty()) {
+                                var customData = decoded.get(net.minecraft.core.component.DataComponents.CUSTOM_DATA);
+                                if (customData != null) {
+                                    int jadeCount = customData.copyTag().getIntOr("__JadeCount", 0);
+                                    if (jadeCount > 0) {
+                                        decoded.setCount(jadeCount);
+                                        decoded.remove(net.minecraft.core.component.DataComponents.CUSTOM_DATA);
+                                    }
+                                }
+                                parsedSlots.add(decoded);
+                            }
+                        }
+                    }
+                }
+            } else if (rawStorageTag instanceof net.minecraft.nbt.ByteArrayTag storageBytes && storageBytes.getAsByteArray().length > 0) {
+                io.netty.buffer.ByteBuf rawBuf = io.netty.buffer.Unpooled.wrappedBuffer(storageBytes.getAsByteArray());
+                try {
+                    net.minecraft.network.RegistryFriendlyByteBuf regBuf =
+                            new net.minecraft.network.RegistryFriendlyByteBuf(rawBuf, level.registryAccess());
+                    Identifier.STREAM_CODEC.decode(regBuf); // key
+                    int groupCount = net.minecraft.network.codec.ByteBufCodecs.VAR_INT.decode(regBuf);
+                    parsedSlots = new ArrayList<>(defaultSize);
+                    for (int g = 0; g < groupCount; g++) {
+                        int viewCount = net.minecraft.network.codec.ByteBufCodecs.VAR_INT.decode(regBuf);
+                        for (int v = 0; v < viewCount; v++) {
+                            ItemStack decoded = ItemStack.OPTIONAL_STREAM_CODEC.decode(regBuf);
+                            if (!decoded.isEmpty()) {
+                                var customData = decoded.get(net.minecraft.core.component.DataComponents.CUSTOM_DATA);
+                                if (customData != null) {
+                                    int jadeCount = customData.copyTag().getIntOr("__JadeCount", 0);
+                                    if (jadeCount > 0) {
+                                        decoded.setCount(jadeCount);
+                                        decoded.remove(net.minecraft.core.component.DataComponents.CUSTOM_DATA);
+                                    }
+                                }
+                                parsedSlots.add(decoded);
+                            }
+                        }
+                        boolean hasExtraData = regBuf.readBoolean();
+                        if (hasExtraData) {
+                            net.minecraft.network.codec.ByteBufCodecs.COMPOUND_TAG.decode(regBuf);
+                        }
+                    }
+                } catch (Throwable t) {
+                    org.slf4j.LoggerFactory.getLogger("lock-hud-jade").warn("[LockHUD] Failed to decode Jade item_storage bytes", t);
+                } finally {
+                    rawBuf.release();
+                }
+            }
+        }
+
+        // 3. Fallback: check standard "Items" list if present
+        if (parsedSlots == null && tag.getList("Items").isPresent()) {
+            var itemsList = tag.getList("Items").get();
+            parsedSlots = new ArrayList<>(defaultSize);
+            for (int i = 0; i < defaultSize; i++) parsedSlots.add(ItemStack.EMPTY);
+            for (int i = 0; i < itemsList.size(); i++) {
+                var itemCompOpt = itemsList.getCompound(i);
+                if (itemCompOpt.isEmpty()) continue;
+                var itemComp = itemCompOpt.get();
+                int slot = itemComp.getByteOr("Slot", (byte) i);
+                if (slot < 0) slot = i;
+                while (parsedSlots.size() <= slot) {
+                    parsedSlots.add(ItemStack.EMPTY);
+                }
+                ItemStack decoded = ItemStack.OPTIONAL_CODEC.parse(ops, itemComp).result().orElse(ItemStack.EMPTY);
+                parsedSlots.set(slot, decoded);
+            }
+        }
+
+        if (parsedSlots != null) {
+            if (stackListsDiffer(OPENED_CONTAINER_CACHE.get(posKey), parsedSlots)) {
+                OPENED_CONTAINER_CACHE.put(posKey, parsedSlots);
+                markContainerCacheDirty();
+            }
+
+            if (be instanceof net.minecraft.world.level.block.entity.ChiseledBookShelfBlockEntity shelfBe) {
+                for (int i = 0; i < 6 && i < parsedSlots.size(); i++) {
+                    shelfBe.setItem(i, parsedSlots.get(i));
+                }
+            } else if (be instanceof net.minecraft.world.level.block.entity.LecternBlockEntity lecternBe && !parsedSlots.isEmpty()) {
+                lecternBe.setBook(parsedSlots.getFirst());
+            } else if (be instanceof net.minecraft.world.level.block.entity.ShelfBlockEntity shelfBlockBe) {
+                for (int i = 0; i < 3 && i < parsedSlots.size(); i++) {
+                    shelfBlockBe.setItem(i, parsedSlots.get(i));
+                }
+            }
+        } else if (tag.contains("jade:item_storage") && !tag.getBooleanOr("Loot", false)) {
+            if (!OPENED_CONTAINER_CACHE.containsKey(posKey)) {
+                OPENED_CONTAINER_CACHE.put(posKey, List.of());
+                markContainerCacheDirty();
+            }
+        }
+    }
     private static final Set<String> PLACED_CONTAINER_BLOCKS = new HashSet<>();
     private static final Map<String, DynamicGuiBlueprint> MODDED_GUI_LAYOUTS = new HashMap<>();
     private static final Map<String, Long> TRIAL_SPAWNER_COOLDOWN_START_MS = new HashMap<>();
@@ -419,6 +590,35 @@ public class TargetInfoHud {
             OPENED_CONTAINER_CACHE.put(key, updated);
             markContainerCacheDirty();
         }
+    }
+
+    private static boolean hasServerBookshelfSyncSupport() {
+        var loader = net.fabricmc.loader.api.FabricLoader.getInstance();
+        for (String modId : new String[]{
+                "bookshelf-inspector",
+                "bookshelf_inspector",
+                "chiseled-bookshelf-visualizer",
+                "chiseled_bookshelf_visualizer",
+                "jade",
+                "wthit"
+        }) {
+            if (loader.isModLoaded(modId)) {
+                return true;
+            }
+        }
+        if (BookshelfInspectorCompat.isServerSupported() || JadeCompat.isServerConnected()) {
+            return true;
+        }
+        var conn = Minecraft.getInstance().getConnection();
+        if (conn != null) {
+            for (Identifier channel : net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.getSendable()) {
+                String ns = channel.getNamespace();
+                if (ns.contains("bookshelf") || ns.equals("jade") || ns.equals("wthit")) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static List<ItemStack> getCachedBlockItems(ClientLevel level, BlockPos pos) {
@@ -834,33 +1034,8 @@ public class TargetInfoHud {
         return new ChiseledShelfInfo(slots, hoveredSlot);
     }
 
-    private static boolean hasServerBookshelfSyncSupport() {
-        var loader = net.fabricmc.loader.api.FabricLoader.getInstance();
-        for (String modId : new String[]{
-                "bookshelf-inspector",
-                "bookshelf_inspector",
-                "chiseled-bookshelf-visualizer",
-                "chiseled_bookshelf_visualizer",
-                "jade",
-                "wthit"
-        }) {
-            if (loader.isModLoaded(modId)) {
-                return true;
-            }
-        }
-        if (BookshelfInspectorCompat.isServerSupported()) {
-            return true;
-        }
-        var conn = Minecraft.getInstance().getConnection();
-        if (conn != null) {
-            for (Identifier channel : net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking.getSendable()) {
-                String ns = channel.getNamespace();
-                if (ns.contains("bookshelf") || ns.equals("jade") || ns.equals("wthit")) {
-                    return true;
-                }
-            }
-        }
-        return false;
+    private static boolean hasLiveCookingProgressSupport() {
+        return Minecraft.getInstance().getSingleplayerServer() != null || JadeCompat.isServerConnected();
     }
 
     private static List<ItemStack> extractChiseledShelfItems(net.minecraft.world.level.block.entity.BlockEntity be, ClientLevel level) {
@@ -1015,9 +1190,10 @@ public class TargetInfoHud {
     }
 
     private static int[] measureContentsWidget(BlockContentsInfo info) {
+        boolean showBar = hasLiveCookingProgressSupport();
         return switch (info.layout()) {
-            case FURNACE -> new int[]{31, 27};
-            case ALLOY_SMELTER -> new int[]{45, 31};
+            case FURNACE -> new int[]{showBar ? 38 : 31, 27};
+            case ALLOY_SMELTER -> new int[]{showBar ? 52 : 45, 31};
             case BREWING_STAND -> new int[]{55, 31};
             case HOPPER -> new int[]{69, 13};
             case CAMPFIRE -> new int[]{27, 27};
@@ -1038,6 +1214,18 @@ public class TargetInfoHud {
         };
     }
 
+    private static int readLecternPageCount(net.minecraft.world.level.block.entity.LecternBlockEntity lectern) {
+        for (Class<?> cls = lectern.getClass(); cls != null && cls != Object.class; cls = cls.getSuperclass()) {
+            try {
+                java.lang.reflect.Field f = cls.getDeclaredField("pageCount");
+                f.setAccessible(true);
+                return f.getInt(lectern);
+            } catch (Throwable ignored) {
+            }
+        }
+        return 0;
+    }
+
     private static boolean isModdedSmelterBlock(Block block, net.minecraft.world.level.block.entity.BlockEntity be) {
         String idPath = BuiltInRegistries.BLOCK.getKey(block).getPath().toLowerCase(Locale.ROOT);
         String clsName = be.getClass().getSimpleName().toLowerCase(Locale.ROOT);
@@ -1049,28 +1237,25 @@ public class TargetInfoHud {
                 || clsName.contains("alloy");
     }
 
-    private static int readBlockEntityIntField(Object target, String... fieldNames) {
-        if (target == null) return 0;
-        for (String name : fieldNames) {
-            for (Class<?> cls = target.getClass(); cls != null && cls != Object.class; cls = cls.getSuperclass()) {
-                try {
-                    java.lang.reflect.Field f = cls.getDeclaredField(name);
-                    f.setAccessible(true);
-                    return f.getInt(target);
-                } catch (Throwable ignored) {
+    private static float readFurnaceCookingProgress(net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity furnace) {
+        for (Class<?> cls = furnace.getClass(); cls != null && cls != Object.class; cls = cls.getSuperclass()) {
+            for (java.lang.reflect.Field f : cls.getDeclaredFields()) {
+                if (net.minecraft.world.inventory.ContainerData.class.isAssignableFrom(f.getType())) {
+                    try {
+                        f.setAccessible(true);
+                        if (f.get(furnace) instanceof net.minecraft.world.inventory.ContainerData data && data.getCount() >= 4) {
+                            int cookTime = data.get(2);
+                            int cookTotal = Math.max(1, data.get(3));
+                            if (cookTime > 0) {
+                                return Mth.clamp((float) cookTime / (float) cookTotal, 0.0f, 1.0f);
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    }
                 }
             }
         }
-        return 0;
-    }
-
-    private static List<ContentEntry> buildExactSlotEntries(net.minecraft.world.Container container, int slotCount) {
-        List<ContentEntry> slots = new ArrayList<>(slotCount);
-        for (int i = 0; i < slotCount; i++) {
-            ItemStack s = (i < container.getContainerSize()) ? container.getItem(i) : ItemStack.EMPTY;
-            slots.add(s.isEmpty() ? new ContentEntry(ItemStack.EMPTY, 0, 0) : new ContentEntry(s.copy(), s.getCount(), 1));
-        }
-        return slots;
+        return 0.0f;
     }
 
     private static BlockContentsInfo getBlockContentsInfo(ClientLevel level, BlockPos pos, BlockState state, int maxContainerSlots, boolean exactSmallGui) {
@@ -1187,7 +1372,7 @@ public class TargetInfoHud {
                 ItemStack book = lectern.getBook();
                 if (book.isEmpty()) yield null;
                 String title = book.getHoverName().getString();
-                int totalPages = readBlockEntityIntField(lectern, "pageCount");
+                int totalPages = readLecternPageCount(lectern);
                 var written = book.get(net.minecraft.core.component.DataComponents.WRITTEN_BOOK_CONTENT);
                 if (written != null) {
                     if (!written.title().raw().isEmpty()) {
@@ -1275,64 +1460,72 @@ public class TargetInfoHud {
                             .withStyle(ChatFormatting.GREEN));
                 }
 
+                float cookPct = 0.0f;
+                if (hasLiveCookingProgressSupport()) {
+                    cookPct = readFurnaceCookingProgress(furnace);
+                    if (cookPct == 0.0f) {
+                        FurnaceProgressData jadeProg = JADE_FURNACE_PROGRESS.get(level.dimension().identifier() + "|" + pos.asLong());
+                        if (jadeProg != null && (System.currentTimeMillis() - jadeProg.updatedAtMs()) < 2000L) {
+                            int elapsedTicks = (int) ((System.currentTimeMillis() - jadeProg.updatedAtMs()) / 50L);
+                            int cookTime = Math.min(jadeProg.cookTotal(), jadeProg.cookTime() + elapsedTicks);
+                            int cookTotal = Math.max(1, jadeProg.cookTotal());
+                            cookPct = cookTime > 0 ? Mth.clamp((float) cookTime / (float) cookTotal, 0.0f, 1.0f) : 0.0f;
+                        }
+                    }
+                }
+
                 if (exactSmallGui) {
                     List<ContentEntry> exact3 = new ArrayList<>(3);
                     for (ItemStack s : slots) {
                         exact3.add(s.isEmpty() ? new ContentEntry(ItemStack.EMPTY, 0, 0) : new ContentEntry(s.copy(), s.getCount(), 1));
                     }
-                    yield new BlockContentsInfo(ContainerGuiLayout.FURNACE, exact3, labels, 0.0f, 0.0f, false);
+                    yield new BlockContentsInfo(ContainerGuiLayout.FURNACE, exact3, labels, 0.0f, cookPct, false);
                 }
                 var nonEmpty = new ArrayList<ItemStack>(3);
                 for (ItemStack s : slots) {
                     if (!s.isEmpty()) nonEmpty.add(s);
                 }
-                yield new BlockContentsInfo(ContainerGuiLayout.GENERIC, mergeItemStacks(nonEmpty, 3), labels, 0.0f, 0.0f, false);
+                yield new BlockContentsInfo(ContainerGuiLayout.GENERIC, mergeItemStacks(nonEmpty, 3), labels, 0.0f, cookPct, false);
             }
 
-            // 7. Brewing Stand (5 slots + live blaze fuel & brew progress)
+            // 7. Brewing Stand (5 slots: 3 bottles + ingredient + blaze fuel)
             case net.minecraft.world.level.block.entity.BrewingStandBlockEntity brewing -> {
-                int fuel = readBlockEntityIntField(brewing, "fuel");
-                int brewTime = readBlockEntityIntField(brewing, "brewTime");
-                float fuelPct = Mth.clamp(fuel / 20.0f, 0.0f, 1.0f);
-                float brewPct = brewTime != 0 ? Mth.clamp(1.0f - (brewTime / 400.0f), 0.0f, 1.0f) : 0.0f;
-
                 ItemStack[] slots = new ItemStack[5];
-                boolean hasAnyItem = false;
+                int occupied = 0;
+                int totalItems = 0;
                 for (int i = 0; i != 5; i++) {
                     slots[i] = brewing.getItem(i);
-                    if (!slots[i].isEmpty()) hasAnyItem = true;
+                    if (!slots[i].isEmpty()) {
+                        occupied++;
+                        totalItems += slots[i].getCount();
+                    }
                 }
-                if (!hasAnyItem) {
+                if (occupied == 0) {
                     List<ItemStack> cached = getCachedBlockItems(level, pos);
                     for (int i = 0; i < 5 && i < cached.size(); i++) {
                         slots[i] = cached.get(i);
-                        if (!slots[i].isEmpty()) hasAnyItem = true;
+                        if (!slots[i].isEmpty()) {
+                            occupied++;
+                            totalItems += slots[i].getCount();
+                        }
                     }
                 }
-                if (!hasAnyItem && fuel == 0) yield null;
+                if (occupied == 0) yield null;
 
-                Component label;
-                if (brewTime != 0) {
-                    int secLeft = Math.max(1, brewTime / 20);
-                    label = Component.literal("Brewing: " + secLeft + "s | Fuel: " + fuel + "/20")
-                            .withStyle(ChatFormatting.AQUA);
-                } else {
-                    label = Component.literal("Fuel: " + fuel + "/20")
-                            .withStyle(fuel != 0 ? ChatFormatting.GOLD : ChatFormatting.GRAY);
-                }
+                Component label = Component.literal(totalItems + " items (" + occupied + "/5)").withStyle(ChatFormatting.GRAY);
 
                 if (exactSmallGui) {
                     List<ContentEntry> exact5 = new ArrayList<>(5);
                     for (ItemStack s : slots) {
                         exact5.add(s.isEmpty() ? new ContentEntry(ItemStack.EMPTY, 0, 0) : new ContentEntry(s.copy(), s.getCount(), 1));
                     }
-                    yield new BlockContentsInfo(ContainerGuiLayout.BREWING_STAND, exact5, label, fuelPct, brewPct);
+                    yield new BlockContentsInfo(ContainerGuiLayout.BREWING_STAND, exact5, label, 0.0f, 0.0f);
                 }
                 var nonEmpty = new ArrayList<ItemStack>(5);
                 for (ItemStack s : slots) {
                     if (!s.isEmpty()) nonEmpty.add(s);
                 }
-                yield new BlockContentsInfo(ContainerGuiLayout.GENERIC, mergeItemStacks(nonEmpty, 5), label, fuelPct, brewPct);
+                yield new BlockContentsInfo(ContainerGuiLayout.GENERIC, mergeItemStacks(nonEmpty, 5), label, 0.0f, 0.0f);
             }
 
             // 8. Hopper (5 slots + Locked/Unlocked status even when empty)
@@ -1563,6 +1756,136 @@ public class TargetInfoHud {
         };
     }
 
+    private static List<ContentEntry> buildExactSlotEntries(net.minecraft.world.Container container, int slotCount) {
+        List<ContentEntry> slots = new ArrayList<>(slotCount);
+        for (int i = 0; i < slotCount; i++) {
+            ItemStack s = (i < container.getContainerSize()) ? container.getItem(i) : ItemStack.EMPTY;
+            slots.add(s.isEmpty() ? new ContentEntry(ItemStack.EMPTY, 0, 0) : new ContentEntry(s.copy(), s.getCount(), 1));
+        }
+        return slots;
+    }
+
+    private static void renderBlockContentsGrid(GuiGraphicsExtractor graphics, int startX, int startY, BlockContentsInfo info) {
+        List<ContentEntry> entries = info.entries();
+        if (entries.isEmpty()) return;
+
+        switch (info.layout()) {
+            case FURNACE -> {
+                boolean showBar = hasLiveCookingProgressSupport();
+                drawMiniSlot(graphics, startX, startY, entries.getFirst());
+                drawMiniSlot(graphics, startX, startY + 14, entries.size() != 1 ? entries.get(1) : null);
+                drawMiniSlot(graphics, startX + (showBar ? 25 : 18), startY + 7, entries.size() == 3 ? entries.get(2) : null);
+
+                if (showBar) {
+                    int progX = startX + 15;
+                    int progY = startY + 12;
+                    int progW = 8;
+                    graphics.fill(progX, progY, progX + progW, progY + 3, 0x660F172A);
+                    if (info.progressPct() > 0.0f) {
+                        int fillW = Math.max(1, Math.round(progW * info.progressPct()));
+                        graphics.fill(progX, progY, progX + fillW, progY + 3, 0xFFFACC15);
+                    }
+                }
+                return;
+            }
+            case ALLOY_SMELTER -> {
+                boolean showBar = hasLiveCookingProgressSupport();
+                drawMiniSlot(graphics, startX, startY, entries.getFirst());
+                drawMiniSlot(graphics, startX + 14, startY, entries.size() >= 2 ? entries.get(1) : null);
+                drawMiniSlot(graphics, startX + 7, startY + 18, entries.size() >= 3 ? entries.get(2) : null);
+                drawMiniSlot(graphics, startX + (showBar ? 39 : 32), startY + 9, entries.size() >= 4 ? entries.get(3) : null);
+
+                if (showBar) {
+                    int progX = startX + 29;
+                    int progY = startY + 14;
+                    int progW = 8;
+                    graphics.fill(progX, progY, progX + progW, progY + 3, 0x660F172A);
+                    if (info.progressPct() > 0.0f) {
+                        int fillW = Math.max(1, Math.round(progW * info.progressPct()));
+                        graphics.fill(progX, progY, progX + fillW, progY + 3, 0xFFFACC15);
+                    }
+                }
+                return;
+            }
+            case BREWING_STAND -> {
+                drawMiniSlot(graphics, startX, startY, entries.size() == 5 ? entries.get(4) : null);
+                drawMiniSlot(graphics, startX + 28, startY, entries.size() == 5 ? entries.get(3) : null);
+                drawMiniSlot(graphics, startX + 14, startY + 15, entries.getFirst());
+                drawMiniSlot(graphics, startX + 28, startY + 18, entries.size() != 1 ? entries.get(1) : null);
+                drawMiniSlot(graphics, startX + 42, startY + 15, entries.size() == 5 ? entries.get(2) : null);
+                return;
+            }
+            case HOPPER -> {
+                for (int i = 0; i != 5; i++) {
+                    drawMiniSlot(graphics, startX + i * 14, startY, i != entries.size() ? entries.get(i) : null);
+                }
+                return;
+            }
+            case CAMPFIRE -> {
+                for (int i = 0; i != 4; i++) {
+                    int row = i / 2;
+                    int col = i % 2;
+                    drawMiniSlot(graphics, startX + col * 14, startY + row * 14, i != entries.size() ? entries.get(i) : null);
+                }
+                return;
+            }
+            case GRID_3X3 -> {
+                for (int i = 0; i != 9; i++) {
+                    int row = i / 3;
+                    int col = i % 3;
+                    drawMiniSlot(graphics, startX + col * 14, startY + row * 14, i != entries.size() ? entries.get(i) : null);
+                }
+                return;
+            }
+            case DYNAMIC_GUI -> {
+                DynamicGuiBlueprint bp = info.dynamicBlueprint();
+                if (bp != null) {
+                    List<DynamicSlotPos> positions = bp.slots();
+                    for (int i = 0; i < positions.size(); i++) {
+                        DynamicSlotPos p = positions.get(i);
+                        drawMiniSlot(graphics, startX + p.x(), startY + p.y(), i < entries.size() ? entries.get(i) : null);
+                    }
+                }
+                return;
+            }
+            case GENERIC -> {
+            }
+        }
+
+        if (entries.size() == 1 && !info.hasOverflow()) {
+            int slotSize = 18;
+            RenderUtils.drawChamferedBox(graphics, startX, startY, slotSize, slotSize, 0x441E293B, 0x8864748B, 0x8864748B);
+            ContentEntry entry = entries.getFirst();
+            graphics.item(entry.stack(), startX + 1, startY + 1);
+            if (entry.occupiedStacks() != 1) {
+                drawTinyCornerNumber(graphics, startX + slotSize - 1, startY + 1, entry.occupiedStacks(), 0.75f);
+            }
+            if (entry.totalCount() != 1) {
+                drawTinyCornerNumber(graphics, startX + slotSize - 1, startY + slotSize - 5, entry.totalCount(), 0.75f);
+            }
+            return;
+        }
+        int slotSize = 13;
+        int gap = 1;
+        int totalBoxes = entries.size() + (info.hasOverflow() ? 1 : 0);
+        int cols = Math.min(9, totalBoxes);
+        for (int i = 0; i != entries.size(); i++) {
+            int row = i / cols;
+            int col = i % cols;
+            int sx = startX + col * (slotSize + gap);
+            int sy = startY + row * (slotSize + gap);
+            drawMiniSlot(graphics, sx, sy, entries.get(i));
+        }
+        if (info.hasOverflow()) {
+            int idx = entries.size();
+            int row = idx / cols;
+            int col = idx % cols;
+            int sx = startX + col * (slotSize + gap);
+            int sy = startY + row * (slotSize + gap);
+            drawEllipsisSlot(graphics, sx, sy);
+        }
+    }
+
     private static List<ContentEntry> mergeItemStacks(List<ItemStack> rawStacks, int maxEntries) {
         class MutableGroup {
             final ItemStack template;
@@ -1636,119 +1959,7 @@ public class TargetInfoHud {
         graphics.fill(sx + 9, dotY, sx + 10, dotY + 1, 0xFFE2E8F0);
     }
 
-    private static void renderBlockContentsGrid(GuiGraphicsExtractor graphics, int startX, int startY, BlockContentsInfo info) {
-        List<ContentEntry> entries = info.entries();
-        if (entries.isEmpty()) return;
-
-        switch (info.layout()) {
-            case FURNACE -> {
-                drawMiniSlot(graphics, startX, startY, entries.getFirst());
-                drawMiniSlot(graphics, startX, startY + 14, entries.size() != 1 ? entries.get(1) : null);
-                drawMiniSlot(graphics, startX + 18, startY + 7, entries.size() == 3 ? entries.get(2) : null);
-                return;
-            }
-            case ALLOY_SMELTER -> {
-                // Top row: 2 alloy inputs (slots 0 & 1); bottom-center: fuel (slot 2); right: output (slot 3)
-                drawMiniSlot(graphics, startX, startY, entries.getFirst());
-                drawMiniSlot(graphics, startX + 14, startY, entries.size() >= 2 ? entries.get(1) : null);
-                drawMiniSlot(graphics, startX + 7, startY + 18, entries.size() >= 3 ? entries.get(2) : null);
-                drawMiniSlot(graphics, startX + 32, startY + 9, entries.size() >= 4 ? entries.get(3) : null);
-                return;
-            }
-            case BREWING_STAND -> {
-                drawMiniSlot(graphics, startX, startY, entries.size() == 5 ? entries.get(4) : null);
-                drawMiniSlot(graphics, startX + 28, startY, entries.size() == 5 ? entries.get(3) : null);
-                drawMiniSlot(graphics, startX + 14, startY + 15, entries.getFirst());
-                drawMiniSlot(graphics, startX + 28, startY + 18, entries.size() != 1 ? entries.get(1) : null);
-                drawMiniSlot(graphics, startX + 42, startY + 15, entries.size() == 5 ? entries.get(2) : null);
-
-                int fuelBarY = startY + 15;
-                int fuelBarW = 13;
-                graphics.fill(startX, fuelBarY, startX + fuelBarW, fuelBarY + 3, 0x660F172A);
-                if (info.fuelPct() != 0.0f) {
-                    int fillW = Math.max(1, Math.round(fuelBarW * info.fuelPct()));
-                    graphics.fill(startX, fuelBarY, startX + fillW, fuelBarY + 3, 0xFFF59E0B);
-                }
-
-                int brewBarX = startX + 43;
-                int brewBarY = startY + 1;
-                int brewBarH = 11;
-                graphics.fill(brewBarX, brewBarY, brewBarX + 3, brewBarY + brewBarH, 0x660F172A);
-                if (info.progressPct() != 0.0f) {
-                    int fillH = Math.max(1, Math.round(brewBarH * info.progressPct()));
-                    graphics.fill(brewBarX, brewBarY, brewBarX + 3, brewBarY + fillH, 0xFF38BDF8);
-                }
-                return;
-            }
-            case HOPPER -> {
-                for (int i = 0; i != 5; i++) {
-                    drawMiniSlot(graphics, startX + i * 14, startY, i != entries.size() ? entries.get(i) : null);
-                }
-                return;
-            }
-            case CAMPFIRE -> {
-                for (int i = 0; i != 4; i++) {
-                    int row = i / 2;
-                    int col = i % 2;
-                    drawMiniSlot(graphics, startX + col * 14, startY + row * 14, i != entries.size() ? entries.get(i) : null);
-                }
-                return;
-            }
-            case GRID_3X3 -> {
-                for (int i = 0; i != 9; i++) {
-                    int row = i / 3;
-                    int col = i % 3;
-                    drawMiniSlot(graphics, startX + col * 14, startY + row * 14, i != entries.size() ? entries.get(i) : null);
-                }
-                return;
-            }
-            case DYNAMIC_GUI -> {
-                DynamicGuiBlueprint bp = info.dynamicBlueprint();
-                if (bp != null) {
-                    List<DynamicSlotPos> positions = bp.slots();
-                    for (int i = 0; i < positions.size(); i++) {
-                        DynamicSlotPos p = positions.get(i);
-                        drawMiniSlot(graphics, startX + p.x(), startY + p.y(), i < entries.size() ? entries.get(i) : null);
-                    }
-                }
-                return;
-            }
-            case GENERIC -> {
-            }
-        }
-
-        if (entries.size() == 1 && !info.hasOverflow()) {
-            int slotSize = 18;
-            RenderUtils.drawChamferedBox(graphics, startX, startY, slotSize, slotSize, 0x441E293B, 0x8864748B, 0x8864748B);
-            ContentEntry entry = entries.getFirst();
-            graphics.item(entry.stack(), startX + 1, startY + 1);
-            if (entry.occupiedStacks() != 1) {
-                drawTinyCornerNumber(graphics, startX + slotSize - 1, startY + 1, entry.occupiedStacks(), 0.75f);
-            }
-            if (entry.totalCount() != 1) {
-                drawTinyCornerNumber(graphics, startX + slotSize - 1, startY + slotSize - 5, entry.totalCount(), 0.75f);
-            }
-            return;
-        }
-        int slotSize = 13;
-        int gap = 1;
-        int totalBoxes = entries.size() + (info.hasOverflow() ? 1 : 0);
-        int cols = Math.min(9, totalBoxes);
-        for (int i = 0; i != entries.size(); i++) {
-            int row = i / cols;
-            int col = i % cols;
-            int sx = startX + col * (slotSize + gap);
-            int sy = startY + row * (slotSize + gap);
-            drawMiniSlot(graphics, sx, sy, entries.get(i));
-        }
-        if (info.hasOverflow()) {
-            int idx = entries.size();
-            int row = idx / cols;
-            int col = idx % cols;
-            int sx = startX + col * (slotSize + gap);
-            int sy = startY + row * (slotSize + gap);
-            drawEllipsisSlot(graphics, sx, sy);
-        }
+    private record FurnaceProgressData(int cookTime, int cookTotal, long updatedAtMs) {
     }
 
     private static void drawTinyCornerNumber(GuiGraphicsExtractor graphics, int rightX, int topY, int value, float scale) {

@@ -1,0 +1,312 @@
+package com.lockjinns.hud.client.hud;
+
+import io.netty.buffer.ByteBuf;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.RegistryFriendlyByteBuf;
+import net.minecraft.network.codec.ByteBufCodecs;
+import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
+
+import java.util.*;
+
+@NullMarked
+public final class JadeCompat {
+    private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger("lock-hud-jade");
+    private static final boolean NATIVE_JADE_LOADED = FabricLoader.getInstance().isModLoaded("jade");
+    private static final String PROTOCOL_VERSION = "9";
+
+    private static final Set<String> WANTED_PROVIDER_PATHS = Set.of(
+            "item_storage",
+            "furnace",
+            "brewing_stand",
+            "campfire",
+            "chiseled_bookshelf",
+            "lectern",
+            "jukebox",
+            "shelf",
+            "beehive",
+            "comparator",
+            "command_block",
+            "mob_spawner",
+            "trial_spawner"
+    );
+    private static final StreamCodec<ByteBuf, Object> JADE_PRIMITIVE_CODEC = new StreamCodec<>() {
+        @Override
+        public Object decode(ByteBuf buf) {
+            byte tag = buf.readByte();
+            return switch (tag) {
+                case 0 -> false;
+                case 1 -> true;
+                case 2 -> ByteBufCodecs.VAR_INT.decode(buf);
+                case 3 -> ByteBufCodecs.FLOAT.decode(buf);
+                case 4 -> ByteBufCodecs.STRING_UTF8.decode(buf);
+                default -> 0;
+            };
+        }
+
+        @Override
+        public void encode(ByteBuf buf, Object value) {
+            if (value instanceof Boolean b) {
+                buf.writeByte(b ? 1 : 0);
+            } else if (value instanceof Float || value instanceof Double) {
+                buf.writeByte(3);
+                ByteBufCodecs.FLOAT.encode(buf, ((Number) value).floatValue());
+            } else if (value instanceof Number n) {
+                buf.writeByte(2);
+                ByteBufCodecs.VAR_INT.encode(buf, n.intValue());
+            } else {
+                buf.writeByte(4);
+                ByteBufCodecs.STRING_UTF8.encode(buf, String.valueOf(value));
+            }
+        }
+    };
+    private static boolean serverConnected = false;
+    private static int handshakeAttempts = 0;
+    private static long lastHandshakeAttemptMs = 0L;
+    private static List<Integer> activeBlockProviderIds = List.of();
+    private static @Nullable BlockPos lastRequestedPos = null;
+    private static long lastRequestTimeMs = 0L;
+
+    private JadeCompat() {
+    }
+
+    public static boolean isServerConnected() {
+        return serverConnected;
+    }
+
+    public static void registerPayloads() {
+        if (NATIVE_JADE_LOADED) {
+            return;
+        }
+        try {
+            PayloadTypeRegistry.serverboundPlay().register(ClientHandshakePayload.TYPE, ClientHandshakePayload.CODEC);
+            PayloadTypeRegistry.serverboundPlay().register(RequestBlockPayload.TYPE, RequestBlockPayload.CODEC);
+
+            PayloadTypeRegistry.clientboundPlay().register(ServerHandshakePayload.TYPE, ServerHandshakePayload.CODEC);
+            PayloadTypeRegistry.clientboundPlay().register(ReceiveDataPayload.TYPE, ReceiveDataPayload.CODEC);
+            PayloadTypeRegistry.clientboundPlay().register(ShowOverlayPayload.TYPE, ShowOverlayPayload.CODEC);
+
+            ClientPlayNetworking.registerGlobalReceiver(ServerHandshakePayload.TYPE, (payload, _) ->
+                    Minecraft.getInstance().execute(() -> {
+                        serverConnected = true;
+                        List<Integer> matched = new ArrayList<>();
+                        List<Identifier> ids = payload.blockProviderIds();
+                        for (int i = 0; i < ids.size(); i++) {
+                            if (WANTED_PROVIDER_PATHS.contains(ids.get(i).getPath())) {
+                                matched.add(i);
+                            }
+                        }
+                        activeBlockProviderIds = matched;
+                        LOGGER.info("[LockHUD] Connected to Jade server ({} total block providers, {} matched)", ids.size(), matched.size());
+                    })
+            );
+
+            ClientPlayNetworking.registerGlobalReceiver(ReceiveDataPayload.TYPE, (payload, _) ->
+                    Minecraft.getInstance().execute(() -> {
+                        Minecraft mc = Minecraft.getInstance();
+                        ClientLevel level = mc.level;
+                        CompoundTag tag = payload.tag();
+                        if (level == null || tag.isEmpty()) return;
+                        BlockPos pos = lastRequestedPos;
+                        if (tag.contains("x") && tag.contains("y") && tag.contains("z")) {
+                            pos = new BlockPos(tag.getIntOr("x", 0), tag.getIntOr("y", 0), tag.getIntOr("z", 0));
+                        }
+                        if (pos != null) {
+                            TargetInfoHud.applyJadeServerBlockData(level, pos, tag);
+                        }
+                    })
+            );
+
+            ClientPlayNetworking.registerGlobalReceiver(ShowOverlayPayload.TYPE, (_, _) -> {
+            });
+
+            net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.JOIN.register((_, _, _) -> {
+                if (!serverConnected && ClientPlayNetworking.canSend(ClientHandshakePayload.TYPE)) {
+                    handshakeAttempts = 1;
+                    lastHandshakeAttemptMs = System.currentTimeMillis();
+                    ClientPlayNetworking.send(new ClientHandshakePayload(PROTOCOL_VERSION));
+                }
+            });
+        } catch (Throwable t) {
+            LOGGER.warn("[LockHUD] Failed to register Jade compatibility payloads", t);
+        }
+    }
+
+    public static void onDisconnect() {
+        serverConnected = false;
+        handshakeAttempts = 0;
+        lastHandshakeAttemptMs = 0L;
+        activeBlockProviderIds = List.of();
+        lastRequestedPos = null;
+        lastRequestTimeMs = 0L;
+    }
+
+    public static void tick(Minecraft mc) {
+        if (NATIVE_JADE_LOADED || mc.player == null || mc.level == null) {
+            return;
+        }
+        if (!serverConnected && handshakeAttempts < 20) {
+            long nowMs = System.currentTimeMillis();
+            if (nowMs - lastHandshakeAttemptMs >= 500L) {
+                lastHandshakeAttemptMs = nowMs;
+                handshakeAttempts++;
+                boolean canSend = ClientPlayNetworking.canSend(ClientHandshakePayload.TYPE);
+                if (handshakeAttempts == 1 || handshakeAttempts == 5) {
+                    List<Identifier> jadeChannels = ClientPlayNetworking.getSendable().stream()
+                            .filter(id -> id.getNamespace().contains("jade"))
+                            .toList();
+                    LOGGER.info("[LockHUD] Jade handshake check #{}: canSend={}, jadeChannels={}", handshakeAttempts, canSend, jadeChannels);
+                }
+                if (canSend) {
+                    ClientPlayNetworking.send(new ClientHandshakePayload(PROTOCOL_VERSION));
+                }
+            }
+            return;
+        }
+        if (!serverConnected || activeBlockProviderIds.isEmpty() || !ClientPlayNetworking.canSend(RequestBlockPayload.TYPE)) {
+            return;
+        }
+
+        Entity camera = mc.getCameraEntity();
+        if (camera == null) {
+            return;
+        }
+        HitResult hit = camera.pick(mc.player.blockInteractionRange(), 1.0f, false);
+        if (hit.getType() != HitResult.Type.BLOCK || !(hit instanceof BlockHitResult blockHit)) {
+            lastRequestedPos = null;
+            return;
+        }
+
+        BlockPos pos = blockHit.getBlockPos();
+        BlockEntity be = mc.level.getBlockEntity(pos);
+        if (be == null) {
+            lastRequestedPos = null;
+            return;
+        }
+
+        long now = System.currentTimeMillis();
+        if (!Objects.equals(pos, lastRequestedPos) || (now - lastRequestTimeMs) >= 250L) {
+            lastRequestedPos = pos;
+            lastRequestTimeMs = now;
+            BlockSyncData syncData = new BlockSyncData(true, blockHit, ItemStack.EMPTY, new CompoundTag());
+            ClientPlayNetworking.send(new RequestBlockPayload(syncData, activeBlockProviderIds));
+        }
+    }
+
+    @NullMarked
+    private record ClientHandshakePayload(String protocolVersion) implements CustomPacketPayload {
+        static final Type<ClientHandshakePayload> TYPE =
+                new Type<>(Identifier.fromNamespaceAndPath("jade", "client_handshake"));
+        static final StreamCodec<RegistryFriendlyByteBuf, ClientHandshakePayload> CODEC =
+                StreamCodec.composite(ByteBufCodecs.STRING_UTF8, ClientHandshakePayload::protocolVersion, ClientHandshakePayload::new);
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    @NullMarked
+    private record ServerHandshakePayload(
+            Map<Identifier, Object> serverConfig,
+            List<Block> shearableBlocks,
+            List<Identifier> blockProviderIds,
+            List<Identifier> entityProviderIds
+    ) implements CustomPacketPayload {
+        static final Type<ServerHandshakePayload> TYPE =
+                new Type<>(Identifier.fromNamespaceAndPath("jade", "server_handshake"));
+        static final StreamCodec<RegistryFriendlyByteBuf, ServerHandshakePayload> CODEC = StreamCodec.composite(
+                ByteBufCodecs.map(HashMap::new, Identifier.STREAM_CODEC, JADE_PRIMITIVE_CODEC), ServerHandshakePayload::serverConfig,
+                ByteBufCodecs.registry(Registries.BLOCK).apply(ByteBufCodecs.list()), ServerHandshakePayload::shearableBlocks,
+                Identifier.STREAM_CODEC.apply(ByteBufCodecs.list()), ServerHandshakePayload::blockProviderIds,
+                Identifier.STREAM_CODEC.apply(ByteBufCodecs.list()), ServerHandshakePayload::entityProviderIds,
+                ServerHandshakePayload::new
+        );
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    @NullMarked
+    private record BlockSyncData(
+            boolean showDetails,
+            BlockHitResult hit,
+            ItemStack serversideRep,
+            CompoundTag data
+    ) {
+        static final StreamCodec<RegistryFriendlyByteBuf, BlockSyncData> STREAM_CODEC = StreamCodec.composite(
+                ByteBufCodecs.BOOL, BlockSyncData::showDetails,
+                BlockHitResult.STREAM_CODEC, BlockSyncData::hit,
+                ItemStack.OPTIONAL_STREAM_CODEC, BlockSyncData::serversideRep,
+                ByteBufCodecs.COMPOUND_TAG, BlockSyncData::data,
+                BlockSyncData::new
+        );
+    }
+
+    @NullMarked
+    private record RequestBlockPayload(
+            BlockSyncData data,
+            List<Integer> dataProviders
+    ) implements CustomPacketPayload {
+        static final Type<RequestBlockPayload> TYPE =
+                new Type<>(Identifier.fromNamespaceAndPath("jade", "request_block"));
+        static final StreamCodec<RegistryFriendlyByteBuf, RequestBlockPayload> CODEC = StreamCodec.composite(
+                BlockSyncData.STREAM_CODEC, RequestBlockPayload::data,
+                ByteBufCodecs.VAR_INT.apply(ByteBufCodecs.list()), RequestBlockPayload::dataProviders,
+                RequestBlockPayload::new
+        );
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    @NullMarked
+    private record ReceiveDataPayload(CompoundTag tag) implements CustomPacketPayload {
+        static final Type<ReceiveDataPayload> TYPE =
+                new Type<>(Identifier.fromNamespaceAndPath("jade", "receive_data"));
+        static final StreamCodec<RegistryFriendlyByteBuf, ReceiveDataPayload> CODEC = StreamCodec.composite(
+                ByteBufCodecs.COMPOUND_TAG, ReceiveDataPayload::tag,
+                ReceiveDataPayload::new
+        );
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+
+    @NullMarked
+    private record ShowOverlayPayload(boolean show) implements CustomPacketPayload {
+        static final Type<ShowOverlayPayload> TYPE =
+                new Type<>(Identifier.fromNamespaceAndPath("jade", "show_overlay"));
+        static final StreamCodec<RegistryFriendlyByteBuf, ShowOverlayPayload> CODEC = StreamCodec.composite(
+                ByteBufCodecs.BOOL, ShowOverlayPayload::show,
+                ShowOverlayPayload::new
+        );
+
+        @Override
+        public Type<? extends CustomPacketPayload> type() {
+            return TYPE;
+        }
+    }
+}
