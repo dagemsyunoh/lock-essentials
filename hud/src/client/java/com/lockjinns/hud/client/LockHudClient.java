@@ -197,6 +197,23 @@ public class LockHudClient implements ClientModInitializer {
     public void onInitializeClient() {
         HudConfig.load();
         LockConfigRegistry.register(HudConfigScreen.PROVIDER);
+        BookshelfInspectorCompat.registerPayloads();
+
+        net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register((_, _) ->
+                BookshelfInspectorCompat.onDisconnect()
+        );
+
+        net.fabricmc.fabric.api.event.player.UseBlockCallback.EVENT.register((player, world, hand, hitResult) -> {
+            if (world instanceof ClientLevel clientLevel) {
+                net.minecraft.world.item.ItemStack held = player.getItemInHand(hand);
+                if (!held.isEmpty() && held.getItem() instanceof net.minecraft.world.item.BlockItem) {
+                    TargetInfoHud.onPlayerPlacedBlock(clientLevel, hitResult.getBlockPos().relative(hitResult.getDirection()));
+                } else {
+                    TargetInfoHud.onPlayerInteractBlock(clientLevel, hitResult.getBlockPos());
+                }
+            }
+            return net.minecraft.world.InteractionResult.PASS;
+        });
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             CustomHealthHud.tick();
@@ -205,7 +222,10 @@ public class LockHudClient implements ClientModInitializer {
             PickupNotifierHud.tick(client);
             HeldItemTooltipHud.tick(client);
             NotificationWarningHud.tick(client);
+            TargetInfoHud.tickCache(client);
+            BookshelfInspectorCompat.tick(client);
         });
+
 
         HudElementRegistry.replaceElement(VanillaHudElements.HEALTH_BAR, original -> (graphics, tickCounter) -> {
             if (HudConfig.INSTANCE.healthEnabled) {

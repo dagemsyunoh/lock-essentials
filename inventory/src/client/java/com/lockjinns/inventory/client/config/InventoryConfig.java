@@ -34,6 +34,11 @@ public class InventoryConfig {
     public boolean containerPreviewShowShulkerBar = true;
     public boolean containerPreviewBundle = true;
 
+    // ==========================================
+    // 3. Armor / Elytra Quickswap
+    // ==========================================
+    public boolean elytraQuickswapEnabled = true;
+
     public static void load() {
         if (Files.exists(CONFIG_PATH)) {
             try {
@@ -45,6 +50,9 @@ public class InventoryConfig {
                         loaded.containerPreviewShulkerBox = true;
                         loaded.containerPreviewShowShulkerBar = true;
                         loaded.containerPreviewBundle = true;
+                    }
+                    if (!rawJson.contains("\"elytraQuickswapEnabled\"")) {
+                        loaded.elytraQuickswapEnabled = true;
                     }
                     INSTANCE = loaded;
                 }

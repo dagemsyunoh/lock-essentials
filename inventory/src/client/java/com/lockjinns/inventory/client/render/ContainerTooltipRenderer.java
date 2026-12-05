@@ -36,11 +36,88 @@ import java.util.Optional;
 import java.util.regex.Pattern;
 
 public final class ContainerTooltipRenderer {
+    private static final boolean ITEM_INTERACTIONS_LOADED =
+            net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("iteminteractions")
+                    || net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("easyshulkerboxes");
     private static final NonNullList<ItemStack> CACHED_ENDER_CHEST = NonNullList.withSize(27, ItemStack.EMPTY);
     private static final Pattern BUNDLE_RATIO_LINE = Pattern.compile("^\\d+/\\d+\\s*\\(\\d+(?:\\.\\d+)?%\\)$");
     private static int trackedSlotIndex = -1;
     private static int trackedSelectionStep = -1;
     private static String loadedEnderCacheContext = "";
+
+    private static Optional<ExtractedContainer> applyItemInteractionsSelection(ItemStack stack, ExtractedContainer base) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null) {
+            return Optional.of(base);
+        }
+        try {
+            Class<?> holderCls = Class.forName("fuzs.iteminteractions.common.api.v2.world.item.storage.ItemStorageHolder");
+            Object holder = holderCls.getMethod("ofItem", ItemStack.class).invoke(null, stack);
+            if (holder == null) {
+                return Optional.of(base);
+            }
+            Object storage = holderCls.getMethod("storage").invoke(holder);
+            if (storage == null) {
+                return Optional.of(base);
+            }
+            java.lang.reflect.Method getSelectedItem = storage.getClass().getMethod("getSelectedItem", ItemStack.class, net.minecraft.world.entity.player.Player.class);
+            int rawIdx = (int) getSelectedItem.invoke(storage, stack, mc.player);
+
+            java.lang.reflect.Method getItemContainer = holderCls.getMethod("getItemContainer", ItemStack.class, net.minecraft.world.entity.player.Player.class);
+            Object containerObj = getItemContainer.invoke(holder, stack, mc.player);
+            if (!(containerObj instanceof Container nativeContainer)) {
+                return Optional.of(base);
+            }
+
+            // Find the effective selected index (iteminteractions defaults to first non-empty item when rawIdx < 0)
+            int effectiveIdx = rawIdx;
+            if (effectiveIdx < 0 || effectiveIdx >= nativeContainer.getContainerSize() || nativeContainer.getItem(effectiveIdx).isEmpty()) {
+                for (int i = 0; i < nativeContainer.getContainerSize(); i++) {
+                    if (!nativeContainer.getItem(i).isEmpty()) {
+                        effectiveIdx = i;
+                        break;
+                    }
+                }
+            }
+            if (effectiveIdx < 0 || effectiveIdx >= nativeContainer.getContainerSize()) {
+                return Optional.of(base);
+            }
+
+            ItemStack chosen = nativeContainer.getItem(effectiveIdx);
+            if (chosen.isEmpty()) {
+                return Optional.of(base);
+            }
+
+            List<ItemStack> display = base.stacks();
+            // 1. Direct slot match when full 27-slot layout is shown
+            if (effectiveIdx < display.size()
+                    && ItemStack.isSameItemSameComponents(display.get(effectiveIdx), chosen)
+                    && display.get(effectiveIdx).getCount() == chosen.getCount()) {
+                return Optional.of(new ExtractedContainer(display, base.totalSlots(), base.cols(), base.isBundle(), base.fillRatio(), base.frameColor(), effectiveIdx, chosen));
+            }
+
+            // 2. Match exact nth occurrence when empty slots are hidden
+            int targetOccurrence = 0;
+            for (int i = 0; i < effectiveIdx; i++) {
+                ItemStack prev = nativeContainer.getItem(i);
+                if (!prev.isEmpty() && ItemStack.isSameItemSameComponents(prev, chosen) && prev.getCount() == chosen.getCount()) {
+                    targetOccurrence++;
+                }
+            }
+            int seen = 0;
+            for (int i = 0; i < display.size(); i++) {
+                ItemStack s = display.get(i);
+                if (!s.isEmpty() && ItemStack.isSameItemSameComponents(s, chosen) && s.getCount() == chosen.getCount()) {
+                    if (seen == targetOccurrence) {
+                        return Optional.of(new ExtractedContainer(display, base.totalSlots(), base.cols(), base.isBundle(), base.fillRatio(), base.frameColor(), i, s));
+                    }
+                    seen++;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return Optional.of(base);
+    }
 
     private ContainerTooltipRenderer() {
     }
@@ -190,19 +267,24 @@ public final class ContainerTooltipRenderer {
         }
 
         ItemStack stack = hoveredSlot.getItem();
+        // When Easy Shulker Boxes / iteminteractions is loaded, let iteminteractions handle non-Bundle scrolling natively
+        BundleContents bundle = stack.get(DataComponents.BUNDLE_CONTENTS);
+        if (ITEM_INTERACTIONS_LOADED && (bundle == null || bundle.isEmpty())) {
+            return false;
+        }
+
         Optional<ExtractedContainer> previewOpt = extractContainerData(stack, false, -1);
         if (previewOpt.isEmpty()) {
             return false;
         }
 
         ExtractedContainer preview = previewOpt.get();
-        List<Integer> selectableDisplayIndices = new ArrayList<>();
-        for (int i = 0; i < preview.stacks().size(); i++) {
-            if (!preview.stacks().get(i).isEmpty()) {
-                selectableDisplayIndices.add(i);
+        int count = 0;
+        for (ItemStack s : preview.stacks()) {
+            if (!s.isEmpty()) {
+                count++;
             }
         }
-        int count = selectableDisplayIndices.size();
         if (count == 0) {
             return false;
         }
@@ -221,8 +303,7 @@ public final class ContainerTooltipRenderer {
         }
         trackedSelectionStep = next;
 
-        // If hovering a Bundle, also sync vanilla selection + server packet so items can be pulled out
-        BundleContents bundle = stack.get(DataComponents.BUNDLE_CONTENTS);
+        // Sync vanilla Bundle selection + server packet so items can be pulled out
         if (bundle != null && !bundle.isEmpty()) {
             BundleContents.Mutable mutable = new BundleContents.Mutable();
             var templates = bundle.items();
@@ -236,6 +317,7 @@ public final class ContainerTooltipRenderer {
             if (mc.getConnection() != null) {
                 mc.getConnection().send(new net.minecraft.network.protocol.game.ServerboundSelectBundleItemPacket(hoveredSlot.index, next));
             }
+            return true;
         }
         return true;
     }
@@ -320,8 +402,15 @@ public final class ContainerTooltipRenderer {
     }
 
     private static Optional<ExtractedContainer> extractContainerData(ItemStack stack, boolean nestedPreview) {
-        int activeStep = (!nestedPreview && trackedSlotIndex >= 0) ? trackedSelectionStep : -1;
-        return extractContainerData(stack, nestedPreview, activeStep);
+        if (nestedPreview) {
+            return extractContainerData(stack, true, -1);
+        }
+        if (ITEM_INTERACTIONS_LOADED && stack.get(DataComponents.BUNDLE_CONTENTS) == null) {
+            Optional<ExtractedContainer> baseOpt = extractContainerData(stack, false, -1);
+            return baseOpt.flatMap(extractedContainer -> applyItemInteractionsSelection(stack, extractedContainer));
+        }
+        int activeStep = (trackedSlotIndex >= 0) ? trackedSelectionStep : -1;
+        return extractContainerData(stack, false, activeStep);
     }
 
     private static Optional<ExtractedContainer> extractContainerData(ItemStack stack, boolean nestedPreview, int selectionStep) {

@@ -3,6 +3,7 @@ package com.lockjinns.inventory.client;
 import com.lockjinns.core.config.LockConfigRegistry;
 import com.lockjinns.inventory.client.config.InventoryConfig;
 import com.lockjinns.inventory.client.config.InventoryConfigScreen;
+import com.lockjinns.inventory.client.handler.ElytraQuickswapHandler;
 import com.lockjinns.inventory.client.handler.SlotCyclerHandler;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.api.ClientModInitializer;
@@ -19,6 +20,7 @@ public class LockInventoryClient implements ClientModInitializer {
     public static KeyMapping cycleDownKey;
     public static KeyMapping cycleUpKey;
     public static KeyMapping wholeHotbarModifierKey;
+    public static KeyMapping elytraQuickswapToggleKey;
 
     @Override
     public void onInitializeClient() {
@@ -61,7 +63,22 @@ public class LockInventoryClient implements ClientModInitializer {
                 wholeHotbarModifierKey
         );
 
-        ClientTickEvents.END_CLIENT_TICK.register(SlotCyclerHandler::tick);
+        elytraQuickswapToggleKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.lock-inventory.elytra_quickswap_toggle",
+                InputConstants.Type.KEYBOARD,
+                InputConstants.KEY_N,
+                INVENTORY_CATEGORY
+        ));
+        LockConfigRegistry.registerKeybind(
+                "Elytra Quickswap Toggle Key",
+                "Toggle mid-air Jump (double Space) Chestplate/Elytra quickswapping on or off",
+                elytraQuickswapToggleKey
+        );
+
+        ClientTickEvents.END_CLIENT_TICK.register(mc -> {
+            SlotCyclerHandler.tick(mc);
+            ElytraQuickswapHandler.tick(mc);
+        });
         HudElementRegistry.replaceElement(VanillaHudElements.HOTBAR, original -> (graphics, tickCounter) -> {
             float liftY = SlotCyclerHandler.getMainHotbarLiftY();
             if (Math.abs(liftY) > 0.05f) {

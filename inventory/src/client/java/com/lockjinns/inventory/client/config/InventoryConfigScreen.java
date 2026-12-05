@@ -36,7 +36,8 @@ public class InventoryConfigScreen extends BaseConfigScreen {
             for (KeyMapping mapping : new KeyMapping[]{
                     LockInventoryClient.cycleDownKey,
                     LockInventoryClient.cycleUpKey,
-                    LockInventoryClient.wholeHotbarModifierKey
+                    LockInventoryClient.wholeHotbarModifierKey,
+                    LockInventoryClient.elytraQuickswapToggleKey
             }) {
                 if (mapping != null) {
                     mapping.setKey(mapping.getDefaultKey());
@@ -60,7 +61,10 @@ public class InventoryConfigScreen extends BaseConfigScreen {
             String modStr = LockInventoryClient.wholeHotbarModifierKey != null
                     ? LockInventoryClient.wholeHotbarModifierKey.saveString()
                     : "";
-            return downStr + "|" + upStr + "|" + modStr + "\n" + SNAPSHOT_GSON.toJson(InventoryConfig.INSTANCE);
+            String swapToggleStr = LockInventoryClient.elytraQuickswapToggleKey != null
+                    ? LockInventoryClient.elytraQuickswapToggleKey.saveString()
+                    : "";
+            return downStr + "|" + upStr + "|" + modStr + "|" + swapToggleStr + "\n" + SNAPSHOT_GSON.toJson(InventoryConfig.INSTANCE);
         }
 
         @Override
@@ -80,7 +84,8 @@ public class InventoryConfigScreen extends BaseConfigScreen {
             KeyMapping[] mappings = {
                     LockInventoryClient.cycleDownKey,
                     LockInventoryClient.cycleUpKey,
-                    LockInventoryClient.wholeHotbarModifierKey
+                    LockInventoryClient.wholeHotbarModifierKey,
+                    LockInventoryClient.elytraQuickswapToggleKey
             };
             boolean changed = false;
             for (int i = 0; i < mappings.length && i < keys.length; i++) {
@@ -218,6 +223,18 @@ public class InventoryConfigScreen extends BaseConfigScreen {
                 () -> DEFAULTS.containerPreviewShowShulkerBar
         ).dependsOn(() -> cfg.containerPreviewEnabled && (cfg.containerPreviewShulkerBox || cfg.containerPreviewBundle)));
         outGroups.add(previews);
+
+        String jumpKey = keyDisplayName(Minecraft.getInstance().options.keyJump, "Space");
+        String swapToggleKey = keyDisplayName(LockInventoryClient.elytraQuickswapToggleKey, "N");
+        ConfigGroup quickswap = new ConfigGroup("Armor / Elytra Quickswap");
+        quickswap.add(screen.toggle(
+                "Armor / Elytra Quickswap",
+                "Press " + jumpKey + " while airborne (double " + jumpKey + ") to swap to your Elytra and automatically re-equip your Chestplate on landing (toggle with " + swapToggleKey + ")",
+                () -> cfg.elytraQuickswapEnabled,
+                v -> cfg.elytraQuickswapEnabled = v,
+                () -> DEFAULTS.elytraQuickswapEnabled
+        ));
+        outGroups.add(quickswap);
     }
 
     @Override

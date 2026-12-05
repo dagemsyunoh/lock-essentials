@@ -54,6 +54,380 @@ public class TargetInfoHud {
     private static float smoothedPanelH = 0.0f;
     private static long lastFrameMs = 0L;
 
+    private static final Map<String, List<ItemStack>> OPENED_CONTAINER_CACHE = new HashMap<>();
+    private static final Set<String> PLACED_CONTAINER_BLOCKS = new HashSet<>();
+    private static final Map<String, DynamicGuiBlueprint> MODDED_GUI_LAYOUTS = new HashMap<>();
+    private static final Map<String, Long> TRIAL_SPAWNER_COOLDOWN_START_MS = new HashMap<>();
+    private static final Map<java.util.UUID, String> OWNER_NAME_CACHE = new HashMap<>();
+    private static boolean moddedGuiLayoutsLoaded = false;
+    private static String loadedContainerCacheContext = "";
+    private static String pendingContainerKey = null;
+    private static String pendingConnectedKey = null;
+    private static String pendingBlockId = null;
+    private static long pendingContainerTimestampMs = 0L;
+    private static boolean containerCacheDirty = false;
+    private static long containerCacheSaveAtMs = 0L;
+
+    private static java.nio.file.Path getGuiLayoutsPath() {
+        return net.fabricmc.loader.api.FabricLoader.getInstance()
+                .getConfigDir()
+                .resolve("lock-hud-containers")
+                .resolve("gui-layouts.nbt");
+    }
+
+    private static void ensureGuiLayoutsLoaded() {
+        if (moddedGuiLayoutsLoaded) return;
+        moddedGuiLayoutsLoaded = true;
+        java.nio.file.Path path = getGuiLayoutsPath();
+        if (!java.nio.file.Files.exists(path)) return;
+        try {
+            net.minecraft.nbt.CompoundTag root = net.minecraft.nbt.NbtIo.readCompressed(path, net.minecraft.nbt.NbtAccounter.unlimitedHeap());
+            var listOpt = root.getList("Layouts");
+            if (listOpt.isEmpty()) return;
+            for (int i = 0; i < listOpt.get().size(); i++) {
+                var tagOpt = listOpt.get().getCompound(i);
+                if (tagOpt.isEmpty()) continue;
+                var tag = tagOpt.get();
+                String id = tag.getString("BlockId").orElse("");
+                int w = tag.getInt("W").orElse(0);
+                int h = tag.getInt("H").orElse(0);
+                var slotsOpt = tag.getList("Slots");
+                if (id.isEmpty() || w <= 0 || h <= 0 || slotsOpt.isEmpty()) continue;
+                List<DynamicSlotPos> slots = new ArrayList<>();
+                for (int j = 0; j < slotsOpt.get().size(); j++) {
+                    var sOpt = slotsOpt.get().getCompound(j);
+                    if (sOpt.isEmpty()) continue;
+                    slots.add(new DynamicSlotPos(sOpt.get().getInt("X").orElse(0), sOpt.get().getInt("Y").orElse(0)));
+                }
+                if (!slots.isEmpty()) {
+                    MODDED_GUI_LAYOUTS.put(id, new DynamicGuiBlueprint(w, h, slots));
+                }
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static net.minecraft.nbt.CompoundTag serializeBlueprintEntry(String blockId, DynamicGuiBlueprint blueprint) {
+        net.minecraft.nbt.CompoundTag tag = new net.minecraft.nbt.CompoundTag();
+        tag.putString("BlockId", blockId);
+        tag.putInt("W", blueprint.width());
+        tag.putInt("H", blueprint.height());
+        net.minecraft.nbt.ListTag slotsTag = new net.minecraft.nbt.ListTag();
+        for (DynamicSlotPos p : blueprint.slots()) {
+            net.minecraft.nbt.CompoundTag sTag = new net.minecraft.nbt.CompoundTag();
+            sTag.putInt("X", p.x());
+            sTag.putInt("Y", p.y());
+            slotsTag.add(sTag);
+        }
+        tag.put("Slots", slotsTag);
+        return tag;
+    }
+
+    private static void saveGuiLayoutsAsync() {
+        try {
+            net.minecraft.nbt.CompoundTag root = new net.minecraft.nbt.CompoundTag();
+            net.minecraft.nbt.ListTag list = new net.minecraft.nbt.ListTag();
+            for (var entry : MODDED_GUI_LAYOUTS.entrySet()) {
+                list.add(serializeBlueprintEntry(entry.getKey(), entry.getValue()));
+            }
+            root.put("Layouts", list);
+            java.nio.file.Path path = getGuiLayoutsPath();
+            net.minecraft.util.Util.ioPool().execute(() -> {
+                try {
+                    java.nio.file.Files.createDirectories(path.getParent());
+                    net.minecraft.nbt.NbtIo.writeCompressed(root, path);
+                } catch (Exception ignored) {
+                }
+            });
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static void captureModdedGuiBlueprintIfApplicable(String blockIdStr, List<net.minecraft.world.inventory.Slot> containerSlots) {
+        if (blockIdStr == null || blockIdStr.startsWith("minecraft:")) return;
+        int count = containerSlots.size();
+        if (count < 1 || count > 12) return;
+        ensureGuiLayoutsLoaded();
+
+        int minX = Integer.MAX_VALUE;
+        int minY = Integer.MAX_VALUE;
+        int maxX = Integer.MIN_VALUE;
+        int maxY = Integer.MIN_VALUE;
+        for (net.minecraft.world.inventory.Slot s : containerSlots) {
+            minX = Math.min(minX, s.x);
+            minY = Math.min(minY, s.y);
+            maxX = Math.max(maxX, s.x);
+            maxY = Math.max(maxY, s.y);
+        }
+        // Scale from vanilla 18px slot spacing down to compact 14px mini-slot spacing
+        float scale = 14.0f / 18.0f;
+        List<DynamicSlotPos> normalized = new ArrayList<>(count);
+        int maxRelX = 0;
+        int maxRelY = 0;
+        for (net.minecraft.world.inventory.Slot s : containerSlots) {
+            int nx = Math.round((s.x - minX) * scale);
+            int ny = Math.round((s.y - minY) * scale);
+            normalized.add(new DynamicSlotPos(nx, ny));
+            maxRelX = Math.max(maxRelX, nx);
+            maxRelY = Math.max(maxRelY, ny);
+        }
+        DynamicGuiBlueprint next = new DynamicGuiBlueprint(maxRelX + 13, maxRelY + 13, normalized);
+        DynamicGuiBlueprint prev = MODDED_GUI_LAYOUTS.get(blockIdStr);
+        if (!next.equals(prev)) {
+            MODDED_GUI_LAYOUTS.put(blockIdStr, next);
+            saveGuiLayoutsAsync();
+        }
+    }
+
+    public static void onPlayerPlacedBlock(ClientLevel level, BlockPos pos) {
+        if (level == null || pos == null) return;
+        ensureContainerCacheLoaded(Minecraft.getInstance());
+        String key = level.dimension().identifier() + "|" + pos.asLong();
+        PLACED_CONTAINER_BLOCKS.add(key);
+        OPENED_CONTAINER_CACHE.putIfAbsent(key, List.of());
+    }
+
+    private static boolean isUnopenedLootContainer(ClientLevel level, BlockPos pos, net.minecraft.world.level.block.entity.BlockEntity be) {
+        if (be instanceof net.minecraft.world.level.block.entity.RandomizableContainerBlockEntity lootBe && lootBe.getLootTable() != null) {
+            return true;
+        }
+        // In singleplayer, if lootBe.getLootTable() is null, we already know it's genuinely empty
+        if (Minecraft.getInstance().getSingleplayerServer() != null) {
+            return false;
+        }
+        // On multiplayer, if we have never opened or placed this loot-capable container, treat it as unopened loot
+        if (!(be instanceof net.minecraft.world.level.block.entity.RandomizableContainerBlockEntity)) {
+            return false;
+        }
+        ensureContainerCacheLoaded(Minecraft.getInstance());
+        String key = level.dimension().identifier() + "|" + pos.asLong();
+        if (OPENED_CONTAINER_CACHE.containsKey(key) || PLACED_CONTAINER_BLOCKS.contains(key)) {
+            return false;
+        }
+        BlockState state = level.getBlockState(pos);
+        if (state.getBlock() instanceof ChestBlock
+                && state.hasProperty(ChestBlock.TYPE)
+                && state.getValue(ChestBlock.TYPE) != net.minecraft.world.level.block.state.properties.ChestType.SINGLE) {
+            String neighborKey = level.dimension().identifier() + "|" + pos.relative(ChestBlock.getConnectedDirection(state)).asLong();
+            return !OPENED_CONTAINER_CACHE.containsKey(neighborKey) && !PLACED_CONTAINER_BLOCKS.contains(neighborKey);
+        }
+        return true;
+    }
+
+    private static void markContainerCacheDirty() {
+        containerCacheDirty = true;
+        containerCacheSaveAtMs = System.currentTimeMillis() + 1200L;
+    }
+
+    private static void flushContainerCacheIfDue(Minecraft mc) {
+        if (!containerCacheDirty || System.currentTimeMillis() < containerCacheSaveAtMs) {
+            return;
+        }
+        containerCacheDirty = false;
+        saveContainerCacheAsync(mc);
+    }
+
+    private static String resolveContainerCacheContext(Minecraft mc) {
+        String uuid = mc.player != null ? mc.player.getStringUUID() : "unknown";
+        if (mc.getCurrentServer() != null) {
+            return "mp_" + mc.getCurrentServer().ip.replaceAll("[^a-zA-Z0-9._-]", "_") + "_" + uuid;
+        }
+        if (mc.hasSingleplayerServer() && mc.getSingleplayerServer() != null) {
+            return "sp_" + mc.getSingleplayerServer().getWorldData().getLevelName().replaceAll("[^a-zA-Z0-9._-]", "_") + "_" + uuid;
+        }
+        return "default_" + uuid;
+    }
+
+    private static java.nio.file.Path getContainerCachePath(String contextKey) {
+        return net.fabricmc.loader.api.FabricLoader.getInstance()
+                .getConfigDir()
+                .resolve("lock-hud-containers")
+                .resolve(contextKey + ".nbt");
+    }
+
+    private static void ensureContainerCacheLoaded(Minecraft mc) {
+        if (mc.level == null || mc.player == null) return;
+        String ctx = resolveContainerCacheContext(mc);
+        if (ctx.equals(loadedContainerCacheContext)) return;
+        loadedContainerCacheContext = ctx;
+        OPENED_CONTAINER_CACHE.clear();
+
+        java.nio.file.Path path = getContainerCachePath(ctx);
+        if (!java.nio.file.Files.exists(path)) return;
+        try {
+            net.minecraft.nbt.CompoundTag root = net.minecraft.nbt.NbtIo.readCompressed(path, net.minecraft.nbt.NbtAccounter.unlimitedHeap());
+            var entriesOpt = root.getList("Containers");
+            if (entriesOpt.isEmpty()) return;
+            var ops = mc.level.registryAccess().createSerializationContext(net.minecraft.nbt.NbtOps.INSTANCE);
+            for (int i = 0; i < entriesOpt.get().size(); i++) {
+                var cOpt = entriesOpt.get().getCompound(i);
+                if (cOpt.isEmpty()) continue;
+                var cTag = cOpt.get();
+                String key = cTag.getString("Key").orElse("");
+                if (key.isEmpty()) continue;
+                var itemsOpt = cTag.getList("Items");
+                int size = cTag.getInt("Size").orElse(27);
+                List<ItemStack> stacks = new ArrayList<>(Math.max(0, size));
+                for (int s = 0; s < size; s++) stacks.add(ItemStack.EMPTY);
+                if (itemsOpt.isPresent()) {
+                    for (int j = 0; j < itemsOpt.get().size(); j++) {
+                        var entryTagOpt = itemsOpt.get().getCompound(j);
+                        if (entryTagOpt.isEmpty()) continue;
+                        var entryTag = entryTagOpt.get();
+                        int slotIdx = entryTag.getInt("Slot").orElse(-1);
+                        var itemTagOpt = entryTag.getCompound("Item");
+                        if (slotIdx >= 0 && slotIdx < stacks.size() && itemTagOpt.isPresent()) {
+                            stacks.set(slotIdx, ItemStack.CODEC.parse(ops, itemTagOpt.get()).result().orElse(ItemStack.EMPTY));
+                        }
+                    }
+                }
+                OPENED_CONTAINER_CACHE.put(key, stacks);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static void saveContainerCacheAsync(Minecraft mc) {
+        if (mc.level == null || mc.player == null) return;
+        String ctx = resolveContainerCacheContext(mc);
+        loadedContainerCacheContext = ctx;
+        try {
+            net.minecraft.nbt.CompoundTag root = new net.minecraft.nbt.CompoundTag();
+            net.minecraft.nbt.ListTag containersList = new net.minecraft.nbt.ListTag();
+            var ops = mc.level.registryAccess().createSerializationContext(net.minecraft.nbt.NbtOps.INSTANCE);
+            for (var entry : OPENED_CONTAINER_CACHE.entrySet()) {
+                net.minecraft.nbt.CompoundTag cTag = new net.minecraft.nbt.CompoundTag();
+                cTag.putString("Key", entry.getKey());
+                net.minecraft.nbt.ListTag itemsList = new net.minecraft.nbt.ListTag();
+                List<ItemStack> list = entry.getValue();
+                for (int slotIdx = 0; slotIdx < list.size(); slotIdx++) {
+                    ItemStack s = list.get(slotIdx);
+                    if (s.isEmpty()) continue;
+                    var encodedOpt = ItemStack.CODEC.encodeStart(ops, s).result();
+                    if (encodedOpt.isPresent() && encodedOpt.get() instanceof net.minecraft.nbt.CompoundTag itemTag) {
+                        net.minecraft.nbt.CompoundTag slotTag = new net.minecraft.nbt.CompoundTag();
+                        slotTag.putInt("Slot", slotIdx);
+                        slotTag.put("Item", itemTag);
+                        itemsList.add(slotTag);
+                    }
+                }
+                cTag.putInt("Size", list.size());
+                cTag.put("Items", itemsList);
+                containersList.add(cTag);
+            }
+            root.put("Containers", containersList);
+            java.nio.file.Path path = getContainerCachePath(ctx);
+            net.minecraft.util.Util.ioPool().execute(() -> {
+                try {
+                    java.nio.file.Files.createDirectories(path.getParent());
+                    net.minecraft.nbt.NbtIo.writeCompressed(root, path);
+                } catch (Exception ignored) {
+                }
+            });
+        } catch (Exception ignored) {
+        }
+    }
+
+    public static void onPlayerInteractBlock(ClientLevel level, BlockPos pos) {
+        if (level == null || pos == null) return;
+        BlockState state = level.getBlockState(pos);
+        String dim = level.dimension().identifier().toString();
+        pendingContainerKey = dim + "|" + pos.asLong();
+        pendingConnectedKey = null;
+        pendingBlockId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
+        if (state.getBlock() instanceof ChestBlock
+                && state.hasProperty(ChestBlock.TYPE)
+                && state.getValue(ChestBlock.TYPE) != net.minecraft.world.level.block.state.properties.ChestType.SINGLE) {
+            net.minecraft.core.Direction connectedDir = ChestBlock.getConnectedDirection(state);
+            pendingConnectedKey = dim + "|" + pos.relative(connectedDir).asLong();
+        }
+        pendingContainerTimestampMs = System.currentTimeMillis();
+    }
+
+    public static void tickCache(Minecraft mc) {
+        ensureContainerCacheLoaded(mc);
+        ensureGuiLayoutsLoaded();
+        flushContainerCacheIfDue(mc);
+        if (pendingContainerKey == null || mc.player == null) return;
+        var menu = mc.player.containerMenu;
+        if (menu instanceof net.minecraft.world.inventory.InventoryMenu) {
+            if (System.currentTimeMillis() - pendingContainerTimestampMs > 2500L) {
+                pendingContainerKey = null;
+                pendingConnectedKey = null;
+                pendingBlockId = null;
+            }
+            return;
+        }
+        net.minecraft.world.entity.player.Inventory playerInv = mc.player.getInventory();
+        List<ItemStack> containerItems = new ArrayList<>();
+        List<net.minecraft.world.inventory.Slot> containerSlots = new ArrayList<>();
+        for (net.minecraft.world.inventory.Slot slot : menu.slots) {
+            if (slot.container != playerInv) {
+                containerItems.add(slot.getItem().copy());
+                containerSlots.add(slot);
+            }
+        }
+        if (containerItems.isEmpty()) return;
+        captureModdedGuiBlueprintIfApplicable(pendingBlockId, containerSlots);
+
+        boolean changed = false;
+        if (pendingConnectedKey != null && containerItems.size() >= 54) {
+            List<ItemStack> firstHalf = new ArrayList<>(containerItems.subList(0, 27));
+            List<ItemStack> secondHalf = new ArrayList<>(containerItems.subList(27, 54));
+            if (stackListsDiffer(OPENED_CONTAINER_CACHE.get(pendingContainerKey), firstHalf)) {
+                OPENED_CONTAINER_CACHE.put(pendingContainerKey, firstHalf);
+                changed = true;
+            }
+            if (stackListsDiffer(OPENED_CONTAINER_CACHE.get(pendingConnectedKey), secondHalf)) {
+                OPENED_CONTAINER_CACHE.put(pendingConnectedKey, secondHalf);
+                changed = true;
+            }
+        } else {
+            if (stackListsDiffer(OPENED_CONTAINER_CACHE.get(pendingContainerKey), containerItems)) {
+                OPENED_CONTAINER_CACHE.put(pendingContainerKey, containerItems);
+                changed = true;
+            }
+            if (pendingConnectedKey != null && OPENED_CONTAINER_CACHE.remove(pendingConnectedKey) != null) {
+                changed = true;
+            }
+        }
+        if (changed) {
+            markContainerCacheDirty();
+        }
+    }
+
+    private static boolean stackListsDiffer(List<ItemStack> a, List<ItemStack> b) {
+        if (a == null || b == null || a.size() != b.size()) return true;
+        for (int i = 0; i < a.size(); i++) {
+            if (!ItemStack.matches(a.get(i), b.get(i))) return true;
+        }
+        return false;
+    }
+
+    public static void cacheSingleSlot(ClientLevel level, BlockPos pos, int totalSlots, int slotIdx, ItemStack stack) {
+        if (level == null || pos == null || slotIdx < 0 || slotIdx >= totalSlots) return;
+        Minecraft mc = Minecraft.getInstance();
+        ensureContainerCacheLoaded(mc);
+        String key = level.dimension().identifier() + "|" + pos.asLong();
+        List<ItemStack> existing = OPENED_CONTAINER_CACHE.get(key);
+        List<ItemStack> updated = new ArrayList<>(totalSlots);
+        for (int i = 0; i < totalSlots; i++) {
+            updated.add(existing != null && i < existing.size() ? existing.get(i) : ItemStack.EMPTY);
+        }
+        if (!ItemStack.matches(updated.get(slotIdx), stack)) {
+            updated.set(slotIdx, stack.copy());
+            OPENED_CONTAINER_CACHE.put(key, updated);
+            markContainerCacheDirty();
+        }
+    }
+
+    private static List<ItemStack> getCachedBlockItems(ClientLevel level, BlockPos pos) {
+        if (level == null || pos == null) return List.of();
+        ensureContainerCacheLoaded(Minecraft.getInstance());
+        String key = level.dimension().identifier() + "|" + pos.asLong();
+        return OPENED_CONTAINER_CACHE.getOrDefault(key, List.of());
+    }
+
     public static int getCurrentHeight() {
         return currentRenderedHeight;
     }
@@ -398,6 +772,15 @@ public class TargetInfoHud {
         if (extracted.isEmpty() && clientBe != authBe) {
             extracted = extractChiseledShelfItems(clientBe, level);
         }
+        if (extracted.isEmpty()) {
+            List<ItemStack> cached = getCachedBlockItems(level, pos);
+            for (ItemStack s : cached) {
+                if (!s.isEmpty()) {
+                    extracted = cached;
+                    break;
+                }
+            }
+        }
 
         // Check whether any slot is occupied on the blockstate
         boolean hasAnyOccupiedProp = false;
@@ -464,6 +847,9 @@ public class TargetInfoHud {
             if (loader.isModLoaded(modId)) {
                 return true;
             }
+        }
+        if (BookshelfInspectorCompat.isServerSupported()) {
+            return true;
         }
         var conn = Minecraft.getInstance().getConnection();
         if (conn != null) {
@@ -630,11 +1016,18 @@ public class TargetInfoHud {
 
     private static int[] measureContentsWidget(BlockContentsInfo info) {
         return switch (info.layout()) {
-            case FURNACE -> new int[]{38, 27};
+            case FURNACE -> new int[]{31, 27};
+            case ALLOY_SMELTER -> new int[]{45, 31};
             case BREWING_STAND -> new int[]{55, 31};
             case HOPPER -> new int[]{69, 13};
             case CAMPFIRE -> new int[]{27, 27};
             case GRID_3X3 -> new int[]{41, 41};
+            case DYNAMIC_GUI -> {
+                if (info.dynamicBlueprint() != null) {
+                    yield new int[]{info.dynamicBlueprint().width(), info.dynamicBlueprint().height()};
+                }
+                yield new int[]{18, 18};
+            }
             case GENERIC -> {
                 int count = Math.max(1, info.entries().size() + (info.hasOverflow() ? 1 : 0));
                 if (count == 1 && !info.hasOverflow()) yield new int[]{18, 18};
@@ -643,6 +1036,17 @@ public class TargetInfoHud {
                 yield new int[]{cols * 13 + (cols - 1), rows * 13 + (rows - 1)};
             }
         };
+    }
+
+    private static boolean isModdedSmelterBlock(Block block, net.minecraft.world.level.block.entity.BlockEntity be) {
+        String idPath = BuiltInRegistries.BLOCK.getKey(block).getPath().toLowerCase(Locale.ROOT);
+        String clsName = be.getClass().getSimpleName().toLowerCase(Locale.ROOT);
+        return idPath.contains("smelter")
+                || idPath.contains("furnace")
+                || idPath.contains("alloy")
+                || clsName.contains("smelter")
+                || clsName.contains("furnace")
+                || clsName.contains("alloy");
     }
 
     private static int readBlockEntityIntField(Object target, String... fieldNames) {
@@ -691,6 +1095,91 @@ public class TargetInfoHud {
         net.minecraft.world.level.block.entity.BlockEntity clientBe = level.getBlockEntity(pos);
         net.minecraft.world.level.block.entity.BlockEntity be = (authBe != null) ? authBe : clientBe;
         if (be == null) return null;
+
+        // Modded smelters / alloy furnaces (e.g., BetterEnd End Stone Smelter) using Container
+        if (!(be instanceof net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity)
+                && be instanceof net.minecraft.world.Container smelterContainer
+                && isModdedSmelterBlock(block, be)) {
+            int rawSize = smelterContainer.getContainerSize();
+            int slotCount = Math.min(4, rawSize);
+            ItemStack[] slots = new ItemStack[slotCount];
+            java.util.Arrays.fill(slots, ItemStack.EMPTY);
+            boolean hasAnyItem = false;
+            for (int i = 0; i < slotCount; i++) {
+                slots[i] = smelterContainer.getItem(i);
+                if (!slots[i].isEmpty()) hasAnyItem = true;
+            }
+            if (!hasAnyItem) {
+                List<ItemStack> cached = getCachedBlockItems(level, pos);
+                for (int i = 0; i < slotCount && i < cached.size(); i++) {
+                    slots[i] = cached.get(i);
+                    if (!slots[i].isEmpty()) hasAnyItem = true;
+                }
+            }
+            if (!hasAnyItem) return null;
+
+            List<Component> labels = new ArrayList<>(1);
+            int outputIdx = slotCount - 1;
+            ItemStack out = slots[outputIdx];
+            if (!out.isEmpty()) {
+                labels.add(Component.literal("Output: " + (out.getCount() != 1 ? out.getCount() + "x " : "") + out.getHoverName().getString())
+                        .withStyle(ChatFormatting.GREEN));
+            }
+
+            if (exactSmallGui && (slotCount == 3 || slotCount == 4)) {
+                List<ContentEntry> exactSlots = new ArrayList<>(slotCount);
+                for (ItemStack s : slots) {
+                    exactSlots.add(s.isEmpty() ? new ContentEntry(ItemStack.EMPTY, 0, 0) : new ContentEntry(s.copy(), s.getCount(), 1));
+                }
+                ContainerGuiLayout layout = (slotCount == 4) ? ContainerGuiLayout.ALLOY_SMELTER : ContainerGuiLayout.FURNACE;
+                return new BlockContentsInfo(layout, exactSlots, labels, 0.0f, 0.0f, false);
+            }
+            var nonEmpty = new ArrayList<ItemStack>(slotCount);
+            for (ItemStack s : slots) {
+                if (!s.isEmpty()) nonEmpty.add(s);
+            }
+            return new BlockContentsInfo(ContainerGuiLayout.GENERIC, mergeItemStacks(nonEmpty, slotCount), labels, 0.0f, 0.0f, false);
+        }
+
+        // Dynamic captured GUI layout for any modded machine/container (1..12 slots)
+        String blockIdStr = BuiltInRegistries.BLOCK.getKey(block).toString();
+        if (exactSmallGui && !blockIdStr.startsWith("minecraft:") && be instanceof net.minecraft.world.Container moddedContainer) {
+            ensureGuiLayoutsLoaded();
+            DynamicGuiBlueprint bp = MODDED_GUI_LAYOUTS.get(blockIdStr);
+            if (bp != null && bp.slots().size() == moddedContainer.getContainerSize()) {
+                int slotCount = bp.slots().size();
+                ItemStack[] slots = new ItemStack[slotCount];
+                boolean hasAnyItem = false;
+                int totalItems = 0;
+                for (int i = 0; i < slotCount; i++) {
+                    slots[i] = moddedContainer.getItem(i);
+                    if (!slots[i].isEmpty()) {
+                        hasAnyItem = true;
+                        totalItems += slots[i].getCount();
+                    }
+                }
+                if (!hasAnyItem) {
+                    List<ItemStack> cached = getCachedBlockItems(level, pos);
+                    for (int i = 0; i < slotCount && i < cached.size(); i++) {
+                        slots[i] = cached.get(i);
+                        if (!slots[i].isEmpty()) {
+                            hasAnyItem = true;
+                            totalItems += slots[i].getCount();
+                        }
+                    }
+                }
+                if (hasAnyItem) {
+                    List<ContentEntry> exactSlots = new ArrayList<>(slotCount);
+                    int occupied = 0;
+                    for (ItemStack s : slots) {
+                        if (!s.isEmpty()) occupied++;
+                        exactSlots.add(s.isEmpty() ? new ContentEntry(ItemStack.EMPTY, 0, 0) : new ContentEntry(s.copy(), s.getCount(), 1));
+                    }
+                    Component label = Component.literal(totalItems + " items (" + occupied + "/" + slotCount + ")").withStyle(ChatFormatting.GRAY);
+                    return new BlockContentsInfo(ContainerGuiLayout.DYNAMIC_GUI, exactSlots, List.of(label), 0.0f, 0.0f, false, bp);
+                }
+            }
+        }
 
         return switch (be) {
             // 2. Lectern
@@ -766,46 +1255,38 @@ public class TargetInfoHud {
                 yield new BlockContentsInfo(mergeItemStacks(rawCooking, 4), label);
             }
 
-            // 6. Furnace / Smoker / Blast Furnace (3 slots + live burn/cook progress)
+            // 6. Furnace / Smoker / Blast Furnace (3 slots: input, fuel, output)
             case net.minecraft.world.level.block.entity.AbstractFurnaceBlockEntity furnace -> {
-                int litTime = readBlockEntityIntField(furnace, "litTimeRemaining", "litTime");
-                int litTotal = Math.max(1, readBlockEntityIntField(furnace, "litTotalTime", "litDuration"));
-                int cookTime = readBlockEntityIntField(furnace, "cookingTimer", "cookingProgress");
-                int cookTotal = Math.max(1, readBlockEntityIntField(furnace, "cookingTotalTime"));
-                float fuelPct = litTime != 0 ? Mth.clamp((float) litTime / (float) litTotal, 0.0f, 1.0f) : 0.0f;
-                float cookPct = cookTime != 0 ? Mth.clamp((float) cookTime / (float) cookTotal, 0.0f, 1.0f) : 0.0f;
-
-                boolean hasAnyItem = false;
-                for (int i = 0; i != 3; i++) {
-                    if (!furnace.getItem(i).isEmpty()) {
-                        hasAnyItem = true;
-                        break;
+                ItemStack[] slots = new ItemStack[]{furnace.getItem(0), furnace.getItem(1), furnace.getItem(2)};
+                boolean hasAnyItem = !slots[0].isEmpty() || !slots[1].isEmpty() || !slots[2].isEmpty();
+                if (!hasAnyItem) {
+                    List<ItemStack> cached = getCachedBlockItems(level, pos);
+                    for (int i = 0; i < 3 && i < cached.size(); i++) {
+                        slots[i] = cached.get(i);
+                        if (!slots[i].isEmpty()) hasAnyItem = true;
                     }
                 }
-                if (!hasAnyItem && fuelPct == 0.0f) yield null;
+                if (!hasAnyItem) yield null;
 
-                List<Component> labels = new ArrayList<>(2);
-                if (fuelPct != 0.0f) {
-                    int fuelSec = Math.max(1, litTime / 20);
-                    labels.add(Component.literal("Fuel: " + fuelSec + "s" + (cookPct != 0.0f ? (" (" + Math.round(cookPct * 100.0f) + "%)") : ""))
-                            .withStyle(ChatFormatting.GOLD));
-                } else {
-                    labels.add(Component.literal("Fuel: Inactive").withStyle(ChatFormatting.GRAY));
-                }
-                ItemStack out = furnace.getItem(2);
+                List<Component> labels = new ArrayList<>(1);
+                ItemStack out = slots[2];
                 if (!out.isEmpty()) {
                     labels.add(Component.literal("Output: " + (out.getCount() != 1 ? out.getCount() + "x " : "") + out.getHoverName().getString())
                             .withStyle(ChatFormatting.GREEN));
                 }
 
                 if (exactSmallGui) {
-                    yield new BlockContentsInfo(ContainerGuiLayout.FURNACE, buildExactSlotEntries(furnace, 3), labels, fuelPct, cookPct, false);
+                    List<ContentEntry> exact3 = new ArrayList<>(3);
+                    for (ItemStack s : slots) {
+                        exact3.add(s.isEmpty() ? new ContentEntry(ItemStack.EMPTY, 0, 0) : new ContentEntry(s.copy(), s.getCount(), 1));
+                    }
+                    yield new BlockContentsInfo(ContainerGuiLayout.FURNACE, exact3, labels, 0.0f, 0.0f, false);
                 }
                 var nonEmpty = new ArrayList<ItemStack>(3);
-                for (int i = 0; i != 3; i++) {
-                    if (!furnace.getItem(i).isEmpty()) nonEmpty.add(furnace.getItem(i));
+                for (ItemStack s : slots) {
+                    if (!s.isEmpty()) nonEmpty.add(s);
                 }
-                yield new BlockContentsInfo(ContainerGuiLayout.GENERIC, mergeItemStacks(nonEmpty, 3), labels, fuelPct, cookPct, false);
+                yield new BlockContentsInfo(ContainerGuiLayout.GENERIC, mergeItemStacks(nonEmpty, 3), labels, 0.0f, 0.0f, false);
             }
 
             // 7. Brewing Stand (5 slots + live blaze fuel & brew progress)
@@ -815,11 +1296,17 @@ public class TargetInfoHud {
                 float fuelPct = Mth.clamp(fuel / 20.0f, 0.0f, 1.0f);
                 float brewPct = brewTime != 0 ? Mth.clamp(1.0f - (brewTime / 400.0f), 0.0f, 1.0f) : 0.0f;
 
+                ItemStack[] slots = new ItemStack[5];
                 boolean hasAnyItem = false;
                 for (int i = 0; i != 5; i++) {
-                    if (!brewing.getItem(i).isEmpty()) {
-                        hasAnyItem = true;
-                        break;
+                    slots[i] = brewing.getItem(i);
+                    if (!slots[i].isEmpty()) hasAnyItem = true;
+                }
+                if (!hasAnyItem) {
+                    List<ItemStack> cached = getCachedBlockItems(level, pos);
+                    for (int i = 0; i < 5 && i < cached.size(); i++) {
+                        slots[i] = cached.get(i);
+                        if (!slots[i].isEmpty()) hasAnyItem = true;
                     }
                 }
                 if (!hasAnyItem && fuel == 0) yield null;
@@ -835,24 +1322,39 @@ public class TargetInfoHud {
                 }
 
                 if (exactSmallGui) {
-                    yield new BlockContentsInfo(ContainerGuiLayout.BREWING_STAND, buildExactSlotEntries(brewing, 5), label, fuelPct, brewPct);
+                    List<ContentEntry> exact5 = new ArrayList<>(5);
+                    for (ItemStack s : slots) {
+                        exact5.add(s.isEmpty() ? new ContentEntry(ItemStack.EMPTY, 0, 0) : new ContentEntry(s.copy(), s.getCount(), 1));
+                    }
+                    yield new BlockContentsInfo(ContainerGuiLayout.BREWING_STAND, exact5, label, fuelPct, brewPct);
                 }
                 var nonEmpty = new ArrayList<ItemStack>(5);
-                for (int i = 0; i != 5; i++) {
-                    if (!brewing.getItem(i).isEmpty()) nonEmpty.add(brewing.getItem(i));
+                for (ItemStack s : slots) {
+                    if (!s.isEmpty()) nonEmpty.add(s);
                 }
                 yield new BlockContentsInfo(ContainerGuiLayout.GENERIC, mergeItemStacks(nonEmpty, 5), label, fuelPct, brewPct);
             }
 
             // 8. Hopper (5 slots + Locked/Unlocked status even when empty)
             case net.minecraft.world.level.block.entity.HopperBlockEntity hopper -> {
+                ItemStack[] slots = new ItemStack[5];
                 var nonEmpty = new ArrayList<ItemStack>(5);
                 int totalItems = 0;
                 for (int i = 0; i != 5; i++) {
-                    ItemStack s = hopper.getItem(i);
-                    if (!s.isEmpty()) {
-                        totalItems += s.getCount();
-                        nonEmpty.add(s);
+                    slots[i] = hopper.getItem(i);
+                    if (!slots[i].isEmpty()) {
+                        totalItems += slots[i].getCount();
+                        nonEmpty.add(slots[i]);
+                    }
+                }
+                if (nonEmpty.isEmpty()) {
+                    List<ItemStack> cached = getCachedBlockItems(level, pos);
+                    for (int i = 0; i < 5 && i < cached.size(); i++) {
+                        slots[i] = cached.get(i);
+                        if (!slots[i].isEmpty()) {
+                            totalItems += slots[i].getCount();
+                            nonEmpty.add(slots[i]);
+                        }
                     }
                 }
                 boolean isLocked = state.hasProperty(BlockStateProperties.ENABLED) && !state.getValue(BlockStateProperties.ENABLED);
@@ -865,7 +1367,11 @@ public class TargetInfoHud {
                     labels.add(Component.literal(totalItems + " items (" + nonEmpty.size() + "/5)").withStyle(ChatFormatting.GRAY));
                 }
                 if (exactSmallGui) {
-                    yield new BlockContentsInfo(ContainerGuiLayout.HOPPER, buildExactSlotEntries(hopper, 5), labels, 0.0f, 0.0f, false);
+                    List<ContentEntry> exact5 = new ArrayList<>(5);
+                    for (ItemStack s : slots) {
+                        exact5.add(s.isEmpty() ? new ContentEntry(ItemStack.EMPTY, 0, 0) : new ContentEntry(s.copy(), s.getCount(), 1));
+                    }
+                    yield new BlockContentsInfo(ContainerGuiLayout.HOPPER, exact5, labels, 0.0f, 0.0f, false);
                 }
                 yield new BlockContentsInfo(ContainerGuiLayout.GENERIC, mergeItemStacks(nonEmpty, 5), labels, 0.0f, 0.0f, false);
             }
@@ -902,24 +1408,66 @@ public class TargetInfoHud {
 
             // 10. Dispenser / Dropper (9 slots)
             case net.minecraft.world.level.block.entity.DispenserBlockEntity dispenser -> {
+                ItemStack[] slots = new ItemStack[9];
                 var nonEmpty = new ArrayList<ItemStack>(9);
                 int totalItems = 0;
                 for (int i = 0; i != 9; i++) {
-                    ItemStack s = dispenser.getItem(i);
-                    if (!s.isEmpty()) {
-                        totalItems += s.getCount();
-                        nonEmpty.add(s);
+                    slots[i] = dispenser.getItem(i);
+                    if (!slots[i].isEmpty()) {
+                        totalItems += slots[i].getCount();
+                        nonEmpty.add(slots[i]);
+                    }
+                }
+                if (nonEmpty.isEmpty()) {
+                    List<ItemStack> cached = getCachedBlockItems(level, pos);
+                    for (int i = 0; i < 9 && i < cached.size(); i++) {
+                        slots[i] = cached.get(i);
+                        if (!slots[i].isEmpty()) {
+                            totalItems += slots[i].getCount();
+                            nonEmpty.add(slots[i]);
+                        }
                     }
                 }
                 if (nonEmpty.isEmpty()) yield null;
                 Component label = Component.literal(totalItems + " items (" + nonEmpty.size() + "/9)").withStyle(ChatFormatting.GRAY);
                 if (exactSmallGui) {
-                    yield new BlockContentsInfo(ContainerGuiLayout.GRID_3X3, buildExactSlotEntries(dispenser, 9), label, 0.0f, 0.0f);
+                    List<ContentEntry> exact9 = new ArrayList<>(9);
+                    for (ItemStack s : slots) {
+                        exact9.add(s.isEmpty() ? new ContentEntry(ItemStack.EMPTY, 0, 0) : new ContentEntry(s.copy(), s.getCount(), 1));
+                    }
+                    yield new BlockContentsInfo(ContainerGuiLayout.GRID_3X3, exact9, label, 0.0f, 0.0f);
                 }
                 yield new BlockContentsInfo(mergeItemStacks(nonEmpty, 9), label);
             }
 
-            // 10. Generic Containers (Chests, Double Chests, Barrels, Shulker Boxes, etc.)
+            // 10. Wooden Shelf (3 slots, synced via Bookshelf Inspector or singleplayer)
+            case net.minecraft.world.level.block.entity.ShelfBlockEntity shelfBlock -> {
+                ItemStack[] slots = new ItemStack[3];
+                var nonEmpty = new ArrayList<ItemStack>(3);
+                int totalItems = 0;
+                for (int i = 0; i < 3; i++) {
+                    slots[i] = shelfBlock.getItem(i);
+                    if (!slots[i].isEmpty()) {
+                        totalItems += slots[i].getCount();
+                        nonEmpty.add(slots[i]);
+                    }
+                }
+                if (nonEmpty.isEmpty()) {
+                    List<ItemStack> cached = getCachedBlockItems(level, pos);
+                    for (int i = 0; i < 3 && i < cached.size(); i++) {
+                        slots[i] = cached.get(i);
+                        if (!slots[i].isEmpty()) {
+                            totalItems += slots[i].getCount();
+                            nonEmpty.add(slots[i]);
+                        }
+                    }
+                }
+                if (nonEmpty.isEmpty()) yield null;
+                Component label = Component.literal(totalItems + " items (" + nonEmpty.size() + "/3)").withStyle(ChatFormatting.GRAY);
+                yield new BlockContentsInfo(mergeItemStacks(nonEmpty, 3), label);
+            }
+
+            // 11. Generic Containers (Chests, Double Chests, Barrels, Shulker Boxes, etc.)
             case net.minecraft.world.Container container -> {
                 if (maxContainerSlots <= 0) yield null;
                 List<net.minecraft.world.Container> containersToScan = new ArrayList<>(2);
@@ -948,7 +1496,38 @@ public class TargetInfoHud {
                         }
                     }
                 }
-                if (allNonEmpty.isEmpty()) yield null;
+                if (allNonEmpty.isEmpty()) {
+                    for (ItemStack s : getCachedBlockItems(level, pos)) {
+                        if (!s.isEmpty()) {
+                            totalItems += s.getCount();
+                            allNonEmpty.add(s);
+                        }
+                    }
+                    if (block instanceof ChestBlock
+                            && state.hasProperty(ChestBlock.TYPE)
+                            && state.getValue(ChestBlock.TYPE) != net.minecraft.world.level.block.state.properties.ChestType.SINGLE) {
+                        BlockPos neighborPos = pos.relative(ChestBlock.getConnectedDirection(state));
+                        for (ItemStack s : getCachedBlockItems(level, neighborPos)) {
+                            if (!s.isEmpty()) {
+                                totalItems += s.getCount();
+                                allNonEmpty.add(s);
+                            }
+                        }
+                    }
+                }
+                if (allNonEmpty.isEmpty()) {
+                    if (isUnopenedLootContainer(level, pos, be)) {
+                        yield new BlockContentsInfo(
+                                ContainerGuiLayout.GENERIC,
+                                List.of(),
+                                List.of(Component.literal("What could it be?").withStyle(ChatFormatting.GOLD, ChatFormatting.ITALIC)),
+                                0.0f,
+                                0.0f,
+                                false
+                        );
+                    }
+                    yield null;
+                }
 
                 if (exactSmallGui && containersToScan.size() == 1 && container.getContainerSize() <= 9) {
                     int size = container.getContainerSize();
@@ -1065,25 +1644,15 @@ public class TargetInfoHud {
             case FURNACE -> {
                 drawMiniSlot(graphics, startX, startY, entries.getFirst());
                 drawMiniSlot(graphics, startX, startY + 14, entries.size() != 1 ? entries.get(1) : null);
-                drawMiniSlot(graphics, startX + 25, startY + 7, entries.size() == 3 ? entries.get(2) : null);
-
-                int flameX = startX + 15;
-                int flameTop = startY + 15;
-                int flameH = 10;
-                graphics.fill(flameX, flameTop, flameX + 3, flameTop + flameH, 0x660F172A);
-                if (info.fuelPct() != 0.0f) {
-                    int litH = Math.max(1, Math.round(flameH * info.fuelPct()));
-                    graphics.fill(flameX, flameTop + flameH - litH, flameX + 3, flameTop + flameH, 0xFFF97316);
-                }
-
-                int progX = startX + 15;
-                int progY = startY + 5;
-                int progW = 8;
-                graphics.fill(progX, progY, progX + progW, progY + 3, 0x660F172A);
-                if (info.progressPct() != 0.0f) {
-                    int fillW = Math.max(1, Math.round(progW * info.progressPct()));
-                    graphics.fill(progX, progY, progX + fillW, progY + 3, 0xFFFACC15);
-                }
+                drawMiniSlot(graphics, startX + 18, startY + 7, entries.size() == 3 ? entries.get(2) : null);
+                return;
+            }
+            case ALLOY_SMELTER -> {
+                // Top row: 2 alloy inputs (slots 0 & 1); bottom-center: fuel (slot 2); right: output (slot 3)
+                drawMiniSlot(graphics, startX, startY, entries.getFirst());
+                drawMiniSlot(graphics, startX + 14, startY, entries.size() >= 2 ? entries.get(1) : null);
+                drawMiniSlot(graphics, startX + 7, startY + 18, entries.size() >= 3 ? entries.get(2) : null);
+                drawMiniSlot(graphics, startX + 32, startY + 9, entries.size() >= 4 ? entries.get(3) : null);
                 return;
             }
             case BREWING_STAND -> {
@@ -1130,6 +1699,17 @@ public class TargetInfoHud {
                     int row = i / 3;
                     int col = i % 3;
                     drawMiniSlot(graphics, startX + col * 14, startY + row * 14, i != entries.size() ? entries.get(i) : null);
+                }
+                return;
+            }
+            case DYNAMIC_GUI -> {
+                DynamicGuiBlueprint bp = info.dynamicBlueprint();
+                if (bp != null) {
+                    List<DynamicSlotPos> positions = bp.slots();
+                    for (int i = 0; i < positions.size(); i++) {
+                        DynamicSlotPos p = positions.get(i);
+                        drawMiniSlot(graphics, startX + p.x(), startY + p.y(), i < entries.size() ? entries.get(i) : null);
+                    }
                 }
                 return;
             }
@@ -1296,6 +1876,32 @@ public class TargetInfoHud {
                 return List.of(Component.literal(lit ? "Lit" : "Unlit")
                         .withStyle(lit ? ChatFormatting.GOLD : ChatFormatting.GRAY));
             }
+            case net.minecraft.world.level.block.TrialSpawnerBlock _ -> {
+                return getTrialSpawnerDetails(level, pos, state);
+            }
+            case net.minecraft.world.level.block.SpawnerBlock _ -> {
+                net.minecraft.world.level.block.entity.BlockEntity be = resolveAuthoritativeBlockEntity(level, pos);
+                if (be instanceof net.minecraft.world.level.block.entity.SpawnerBlockEntity spawnerBe) {
+                    Entity displayEntity = spawnerBe.getSpawner().getOrCreateDisplayEntity(level, pos);
+                    if (displayEntity != null) {
+                        String mobName = RenderUtils.resolveCleanEntityName(displayEntity);
+                        return List.of(Component.literal("Spawns: ").withStyle(ChatFormatting.GRAY)
+                                .append(Component.literal(mobName).withStyle(ChatFormatting.YELLOW)));
+                    }
+                }
+                return List.of();
+            }
+            case net.minecraft.world.level.block.CommandBlock _ -> {
+                net.minecraft.world.level.block.entity.BlockEntity be = resolveAuthoritativeBlockEntity(level, pos);
+                if (be instanceof net.minecraft.world.level.block.entity.CommandBlockEntity cmdBe) {
+                    String cmd = cmdBe.getCommandBlock().getCommand();
+                    if (!cmd.isEmpty()) {
+                        String shown = cmd.length() > 34 ? (cmd.substring(0, 31) + "...") : cmd;
+                        return List.of(Component.literal(shown).withStyle(ChatFormatting.AQUA));
+                    }
+                }
+                return List.of();
+            }
             default -> {
             }
         }
@@ -1322,6 +1928,288 @@ public class TargetInfoHud {
                     .withStyle(ChatFormatting.GRAY));
         }
         return List.of();
+    }
+
+    private static List<Component> getTrialSpawnerDetails(ClientLevel level, BlockPos pos, BlockState state) {
+        List<Component> lines = new ArrayList<>(2);
+        String key = level.dimension().identifier() + "|" + pos.asLong();
+
+        boolean isOminous = state.hasProperty(net.minecraft.world.level.block.TrialSpawnerBlock.OMINOUS)
+                && state.getValue(net.minecraft.world.level.block.TrialSpawnerBlock.OMINOUS);
+        if (isOminous) {
+            lines.add(Component.literal("Ominous Trial").withStyle(ChatFormatting.DARK_AQUA));
+        }
+
+        String stateRaw = state.hasProperty(net.minecraft.world.level.block.TrialSpawnerBlock.STATE)
+                ? state.getValue(net.minecraft.world.level.block.TrialSpawnerBlock.STATE).getSerializedName()
+                : "inactive";
+
+        if (!"cooldown".equals(stateRaw)) {
+            TRIAL_SPAWNER_COOLDOWN_START_MS.remove(key);
+            ChatFormatting color = switch (stateRaw) {
+                case "active" -> ChatFormatting.RED;
+                case "waiting_for_players" -> ChatFormatting.YELLOW;
+                case "waiting_for_reward_ejection", "ejecting_reward" -> ChatFormatting.GREEN;
+                default -> ChatFormatting.GRAY;
+            };
+            lines.add(Component.literal("State: " + RenderUtils.toTitleCase(stateRaw)).withStyle(color));
+            return lines;
+        }
+
+        // Trial Spawner is in COOLDOWN (36,000 ticks = 30:00 default)
+        long remainingTicks = -1L;
+        net.minecraft.world.level.block.entity.BlockEntity authBe = resolveAuthoritativeBlockEntity(level, pos);
+        if (authBe instanceof net.minecraft.world.level.block.entity.TrialSpawnerBlockEntity spawnerBe) {
+            try {
+                var spawner = spawnerBe.getTrialSpawner();
+                var data = spawner.getStateData();
+                java.lang.reflect.Field f = data.getClass().getDeclaredField("cooldownEndsAt");
+                f.setAccessible(true);
+                long endsAt = f.getLong(data);
+                if (endsAt > level.getGameTime()) {
+                    remainingTicks = endsAt - level.getGameTime();
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+
+        if (remainingTicks > 0L) {
+            lines.add(Component.literal("Cooldown: " + formatEffectTicks((int) Math.min(Integer.MAX_VALUE, remainingTicks)))
+                    .withStyle(ChatFormatting.GOLD));
+        } else {
+            long now = System.currentTimeMillis();
+            long started = TRIAL_SPAWNER_COOLDOWN_START_MS.computeIfAbsent(key, _ -> now);
+            int elapsedTicks = (int) ((now - started) / 50L);
+            int estRemaining = Math.max(0, 36000 - elapsedTicks);
+            lines.add(Component.literal("Cooldown: ~" + formatEffectTicks(estRemaining))
+                    .withStyle(ChatFormatting.GOLD));
+        }
+        return lines;
+    }
+
+    // =========================================================================
+    // ENTITY INSPECTION & LIVE PORTRAIT + HEALTH BAR / HEARTS CARD
+    // =========================================================================
+    private static void renderEntityCard(GuiGraphicsExtractor graphics, Font font, Entity entity, HudConfig cfg) {
+        if (entity instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragonPart part) {
+            entity = part.parentMob;
+        }
+        Identifier entityId = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
+        String entityName = RenderUtils.resolveCleanEntityName(entity);
+        String modName = formatNamespace(entityId.getNamespace());
+        if (!(entity instanceof LivingEntity living)) {
+            List<Component> lines = new ArrayList<>();
+            lines.add(Component.literal(entityName).withStyle(ChatFormatting.WHITE, ChatFormatting.BOLD));
+            switch (entity) {
+                case net.minecraft.world.entity.decoration.ItemFrame frame -> {
+                    ItemStack framed = frame.getItem();
+                    if (!framed.isEmpty()) {
+                        String prefix = framed.getCount() > 1 ? (framed.getCount() + "x ") : "";
+                        lines.add(Component.literal(prefix + framed.getHoverName().getString()).withStyle(ChatFormatting.GOLD));
+                    }
+                }
+                case net.minecraft.world.entity.decoration.painting.Painting painting -> {
+                    var variantHolder = painting.getVariant();
+                    if (variantHolder.isBound()) {
+                        variantHolder.value().title().ifPresent(title -> lines.add(title.copy().withStyle(ChatFormatting.GOLD)));
+                        variantHolder.value().author().ifPresent(author -> lines.add(author.copy().withStyle(ChatFormatting.GRAY)));
+                    }
+                }
+                case net.minecraft.world.entity.item.PrimedTnt tnt -> {
+                    int fuse = tnt.getFuse();
+                    if (fuse > 0) {
+                        lines.add(Component.literal(String.format("Fuse: %.1fs", fuse / 20.0f)).withStyle(ChatFormatting.RED));
+                    }
+                }
+                default -> {
+                }
+            }
+            if (cfg.targetShowModName) {
+                lines.add(Component.literal(modName).withStyle(ChatFormatting.BLUE, ChatFormatting.ITALIC));
+            }
+            int pad = 6;
+            int maxW = 0;
+            for (Component c : lines) {
+                maxW = Math.max(maxW, font.width(c));
+            }
+            int targetW = Math.max(88, pad * 2 + maxW);
+            int targetH = pad * 2 + lines.size() * 10 - 1;
+            int panelW = morphWidth(targetW);
+            int panelH = morphHeight(targetH);
+            currentRenderedHeight = panelH;
+            int x = cfg.targetInfoAnchor.resolveX(graphics.guiWidth(), panelW, cfg.targetInfoOffsetX);
+            int y = HudLayoutManager.resolveStackedY(
+                    HudLayoutManager.Module.TARGET_INFO,
+                    cfg.targetInfoAnchor,
+                    graphics.guiHeight(),
+                    panelH,
+                    cfg.targetInfoOffsetY
+            );
+            RenderUtils.drawCardBackground(graphics, x, y, panelW, panelH);
+            for (int i = 0; i < lines.size(); i++) {
+                graphics.text(font, lines.get(i), x + pad, y + pad + i * 10, 0xFFFFFFFF, true);
+            }
+            return;
+        }
+        float hp = Math.max(0.0f, living.getHealth());
+        float maxHp = Math.max(1.0f, living.getMaxHealth());
+        float absorption = Math.max(0.0f, living.getAbsorptionAmount());
+        int armor = living.getArmorValue();
+        int currentHostility = RenderUtils.getEntityHostility(living);
+        long nowMs = System.currentTimeMillis();
+        if (living.getId() != lastTrackedEntityId) {
+            lastTrackedEntityId = living.getId();
+            lastTrackedHostility = currentHostility;
+            aggroTransitionUntilMs = 0L;
+            aggroShouldShake = false;
+            trailingHealth = hp;
+        } else {
+            if (lastTrackedHostility == 1 && currentHostility == 2) {
+                aggroFromRgb = cfg.targetNeutralBarColor;
+                aggroTransitionDurationMs = 450L;
+                aggroTransitionUntilMs = nowMs + aggroTransitionDurationMs;
+                aggroShouldShake = true;
+            } else if (lastTrackedHostility == 2 && currentHostility == 1) {
+                aggroFromRgb = cfg.targetHostileBarColor;
+                aggroTransitionDurationMs = 350L;
+                aggroTransitionUntilMs = nowMs + aggroTransitionDurationMs;
+                aggroShouldShake = false;
+            }
+            lastTrackedHostility = currentHostility;
+            if (trailingHealth > hp) {
+                trailingHealth = Mth.lerp(0.15f, trailingHealth, hp);
+                if (trailingHealth - hp < 0.05f) {
+                    trailingHealth = hp;
+                }
+            } else {
+                trailingHealth = hp;
+            }
+        }
+        Component ownerLine = getPetOwnerLine(living);
+        List<Component> animalStatusLines = getAnimalStatusLines(living);
+        List<MobEffectInstance> visibleEffects = new ArrayList<>();
+        for (MobEffectInstance inst : living.getActiveEffects()) {
+            if (inst.showIcon()) {
+                visibleEffects.add(inst);
+            }
+        }
+        int displayHp = Mth.ceil(hp + absorption);
+        int displayMaxHp = Mth.ceil(maxHp);
+        String numStr = String.valueOf(displayHp);
+        String denStr = String.valueOf(displayMaxHp);
+        int fracW = (numStr.length() + 1 + denStr.length()) * 4 - 1;
+        int pad = 6;
+        int portraitSize = 36;
+        int portraitGap = 6;
+        int barW = 112;
+        int barH = 9;
+        int heartsDisplayCount = Math.clamp(Mth.ceil(maxHp / 2.0f), 1, 10);
+        int regularHp = Math.max(0, displayHp - Mth.ceil(absorption));
+        int multExtraW = (regularHp > 20) ? 18 : 0;
+        int heartsRowW = (heartsDisplayCount * 8 + 1) + multExtraW;
+        String armorText = armor > 0 ? String.valueOf(armor) : "";
+        int armorExtraW = armor > 0 ? (11 + font.width(armorText) + 6) : 0;
+        int headerFracExtraW = cfg.targetEntityUseHearts ? (4 + fracW) : 0;
+        int maxEntityNameW = Math.max(96, 145 - armorExtraW - headerFracExtraW);
+        Component entityTitleComp = Component.literal(entityName).withStyle(ChatFormatting.WHITE, ChatFormatting.BOLD);
+        List<net.minecraft.util.FormattedCharSequence> wrappedEntityTitle = font.split(entityTitleComp, maxEntityNameW);
+        int maxNameLineW = 0;
+        for (net.minecraft.util.FormattedCharSequence seq : wrappedEntityTitle) {
+            maxNameLineW = Math.max(maxNameLineW, font.width(seq));
+        }
+        int headerW = maxNameLineW + headerFracExtraW + armorExtraW;
+        int ownerW = ownerLine != null ? font.width(ownerLine) : 0;
+        int animalW = 0;
+        for (Component line : animalStatusLines) {
+            animalW = Math.max(animalW, font.width(line));
+        }
+        int effectsW = !visibleEffects.isEmpty() ? (Math.min(6, visibleEffects.size()) * 20 - 2) : 0;
+        int healthSectionW = cfg.targetEntityUseHearts ? heartsRowW : barW;
+        int rightContentW = Math.max(healthSectionW, Math.max(headerW, Math.max(ownerW, Math.max(animalW, effectsW))));
+        int titleBlockH = wrappedEntityTitle.size() * 11 - 1;
+        int rightContentH = titleBlockH + 2 + barH;
+        if (ownerLine != null) {
+            rightContentH += 11;
+        }
+        if (!animalStatusLines.isEmpty()) {
+            rightContentH += animalStatusLines.size() * 11;
+        }
+        if (!visibleEffects.isEmpty()) {
+            rightContentH += 22;
+        }
+        if (cfg.targetShowModName) {
+            rightContentH += 11;
+        }
+        int targetW = pad * 2 + portraitSize + portraitGap + rightContentW;
+        int targetH = pad * 2 + Math.max(portraitSize, rightContentH);
+        int[] cardBounds = prepareTargetCard(graphics, cfg, targetW, targetH);
+        int x = cardBounds[0];
+        int y = cardBounds[1];
+        int panelW = cardBounds[2];
+        int panelH = cardBounds[3];
+        int portX = x + pad;
+        int portY = y + (panelH - portraitSize) / 2;
+        renderEntityPortraitBox(graphics, portX, portY, portraitSize, living);
+        int rightColX = portX + portraitSize + portraitGap;
+        int cursorY = y + (panelH - rightContentH) / 2;
+        if (cfg.targetEntityUseHearts) {
+            int headerFracX = rightColX + maxNameLineW + 4;
+            NumberRenderer.drawTinyFraction(
+                    graphics,
+                    headerFracX + fracW,
+                    cursorY,
+                    displayHp,
+                    displayMaxHp,
+                    0xFFFFFFFF
+            );
+        }
+        if (armor > 0) {
+            int armorTextW = font.width(armorText);
+            int armorRightX = x + panelW - pad;
+            graphics.text(font, armorText, armorRightX - armorTextW, cursorY, 0xFFE2E8F0, true);
+            Identifier armorTex = RenderUtils.getDominantArmorTexture(living);
+            graphics.blitSprite(RenderPipelines.GUI_TEXTURED, armorTex, armorRightX - armorTextW - 11, cursorY - 1, 9, 9);
+        }
+        for (net.minecraft.util.FormattedCharSequence seq : wrappedEntityTitle) {
+            graphics.text(font, seq, rightColX, cursorY, 0xFFFFFFFF, true);
+            cursorY += 11;
+        }
+        cursorY += 1;
+        if (cfg.targetEntityUseHearts) {
+            renderEntityHeartsRow(graphics, rightColX, cursorY, displayHp, Mth.ceil(absorption), heartsDisplayCount);
+        } else {
+            renderEntityHealthBar(graphics, living, rightColX, cursorY, rightContentW, barH, hp, maxHp, absorption, displayHp, displayMaxHp, fracW);
+        }
+        cursorY += barH + 3;
+        if (ownerLine != null) {
+            graphics.text(font, ownerLine, rightColX, cursorY, 0xFFFFFFFF, true);
+            cursorY += 11;
+        }
+        for (Component statusLine : animalStatusLines) {
+            graphics.text(font, statusLine, rightColX, cursorY, 0xFFFFFFFF, true);
+            cursorY += 11;
+        }
+        if (!visibleEffects.isEmpty()) {
+            int slotW = 20;
+            int count = Math.min(6, visibleEffects.size());
+            for (int i = 0; i < count; i++) {
+                MobEffectInstance inst = visibleEffects.get(i);
+                int slotX = rightColX + i * slotW;
+                Identifier iconSprite = Hud.getMobEffectSprite(inst.getEffect());
+                graphics.blitSprite(RenderPipelines.GUI_TEXTURED, iconSprite, slotX + 3, cursorY, 12, 12);
+                String timer = inst.isInfiniteDuration() ? "∞" : formatEffectTicks(inst.getDuration());
+                graphics.pose().pushMatrix();
+                graphics.pose().translate((float) (slotX + 9), (float) (cursorY + 13));
+                graphics.pose().scale(0.65f, 0.65f);
+                int tw = font.width(timer);
+                graphics.text(font, timer, -tw / 2, 0, 0xFFE2E8F0, true);
+                graphics.pose().popMatrix();
+            }
+            cursorY += 22;
+        }
+        if (cfg.targetShowModName) {
+            graphics.text(font, Component.literal(modName).withStyle(ChatFormatting.BLUE, ChatFormatting.ITALIC), rightColX, cursorY, 0xFF5599FF, true);
+        }
     }
 
     private static boolean isHeldItemMatchingTool(ItemStack held, BlockState state, String toolType) {
@@ -1358,13 +2246,72 @@ public class TargetInfoHud {
         };
     }
 
-    private enum ContainerGuiLayout {
-        GENERIC,
-        FURNACE,
-        BREWING_STAND,
-        HOPPER,
-        CAMPFIRE,
-        GRID_3X3
+    private static Component getPetOwnerLine(LivingEntity living) {
+        Entity serverEntity = resolveServerEntityIfIntegrated(living);
+        LivingEntity authoritative = (serverEntity instanceof LivingEntity le) ? le : living;
+
+        java.util.UUID ownerUuid = null;
+        LivingEntity directOwner = null;
+
+        if (authoritative instanceof net.minecraft.world.entity.OwnableEntity ownable) {
+            directOwner = ownable.getOwner();
+            if (directOwner != null) {
+                ownerUuid = directOwner.getUUID();
+            } else {
+                var ref = ownable.getOwnerReference();
+                if (ref != null) {
+                    ownerUuid = ref.getUUID();
+                }
+            }
+        }
+        if (ownerUuid == null && living instanceof net.minecraft.world.entity.OwnableEntity clientOwnable) {
+            directOwner = clientOwnable.getOwner();
+            if (directOwner != null) {
+                ownerUuid = directOwner.getUUID();
+            } else {
+                var ref = clientOwnable.getOwnerReference();
+                if (ref != null) {
+                    ownerUuid = ref.getUUID();
+                }
+            }
+        }
+        if (ownerUuid == null) {
+            return null;
+        }
+
+        Minecraft mc = Minecraft.getInstance();
+        String resolvedName = OWNER_NAME_CACHE.get(ownerUuid);
+        if (resolvedName == null) {
+            if (directOwner != null) {
+                resolvedName = directOwner.getName().getString();
+            } else if (mc.player != null && mc.player.getUUID().equals(ownerUuid)) {
+                resolvedName = mc.player.getName().getString();
+            } else if (mc.getConnection() != null) {
+                var playerInfo = mc.getConnection().getPlayerInfo(ownerUuid);
+                if (playerInfo != null) {
+                    resolvedName = playerInfo.getProfile().name();
+                }
+            }
+            if (resolvedName == null && mc.getSingleplayerServer() != null) {
+                var serverPlayer = mc.getSingleplayerServer().getPlayerList().getPlayer(ownerUuid);
+                if (serverPlayer != null) {
+                    resolvedName = serverPlayer.getName().getString();
+                } else {
+                    var profileOpt = mc.getSingleplayerServer().services().nameToIdCache().get(ownerUuid);
+                    if (profileOpt.isPresent()) {
+                        resolvedName = profileOpt.get().name();
+                    }
+                }
+            }
+            if (resolvedName != null && !resolvedName.isEmpty()) {
+                OWNER_NAME_CACHE.put(ownerUuid, resolvedName);
+            } else {
+                resolvedName = "Unknown";
+            }
+        }
+
+        return Component.literal("Owner: ").withStyle(ChatFormatting.GRAY)
+                .append(Component.literal(resolvedName).withStyle(ChatFormatting.YELLOW));
     }
 
     private record ChiseledShelfInfo(List<ItemStack> slots, int hoveredSlot) {
@@ -1460,209 +2407,139 @@ public class TargetInfoHud {
         }
     }
 
-    private record BlockContentsInfo(
-            ContainerGuiLayout layout,
-            List<ContentEntry> entries,
-            List<Component> labels,
-            float fuelPct,
-            float progressPct,
-            boolean hasOverflow
-    ) {
-        BlockContentsInfo(List<ContentEntry> entries, Component label) {
-            this(ContainerGuiLayout.GENERIC, entries, label != null ? List.of(label) : List.of(), 0.0f, 0.0f, false);
-        }
-
-        BlockContentsInfo(ContainerGuiLayout layout, List<ContentEntry> entries, Component label, float fuelPct, float progressPct) {
-            this(layout, entries, label != null ? List.of(label) : List.of(), fuelPct, progressPct, false);
-        }
-    }
-    // =========================================================================
-    // ENTITY INSPECTION & LIVE PORTRAIT + HEALTH BAR / HEARTS CARD
-    // =========================================================================
-    private static void renderEntityCard(GuiGraphicsExtractor graphics, Font font, Entity entity, HudConfig cfg) {
-        if (entity instanceof net.minecraft.world.entity.boss.enderdragon.EnderDragonPart part) {
-            entity = part.parentMob;
-        }
-        Identifier entityId = BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType());
-        String entityName = RenderUtils.resolveCleanEntityName(entity);
-        String modName = formatNamespace(entityId.getNamespace());
-        if (!(entity instanceof LivingEntity living)) {
-            List<Component> lines = new ArrayList<>();
-            lines.add(Component.literal(entityName).withStyle(ChatFormatting.WHITE, ChatFormatting.BOLD));
-            if (cfg.targetShowModName) {
-                lines.add(Component.literal(modName).withStyle(ChatFormatting.BLUE, ChatFormatting.ITALIC));
+    private static List<Component> getAnimalStatusLines(LivingEntity living) {
+        Entity serverEntity = resolveServerEntityIfIntegrated(living);
+        LivingEntity authoritative = (serverEntity instanceof LivingEntity) ? (LivingEntity) serverEntity : living;
+        if (living instanceof net.minecraft.world.entity.monster.zombie.ZombieVillager zv) {
+            if (!zv.isConverting()) {
+                CLIENT_CURING_START_MS.remove(living.getUUID());
+                return List.of();
             }
-            int pad = 6;
-            int maxW = 0;
-            for (Component c : lines) {
-                maxW = Math.max(maxW, font.width(c));
-            }
-            int targetW = Math.max(88, pad * 2 + maxW);
-            int targetH = pad * 2 + lines.size() * 10 - 1;
-            int panelW = morphWidth(targetW);
-            int panelH = morphHeight(targetH);
-            currentRenderedHeight = panelH;
-            int x = cfg.targetInfoAnchor.resolveX(graphics.guiWidth(), panelW, cfg.targetInfoOffsetX);
-            int y = HudLayoutManager.resolveStackedY(
-                    HudLayoutManager.Module.TARGET_INFO,
-                    cfg.targetInfoAnchor,
-                    graphics.guiHeight(),
-                    panelH,
-                    cfg.targetInfoOffsetY
-            );
-            RenderUtils.drawCardBackground(graphics, x, y, panelW, panelH);
-            for (int i = 0; i < lines.size(); i++) {
-                graphics.text(font, lines.get(i), x + pad, y + pad + i * 10, 0xFFFFFFFF, true);
-            }
-            return;
-        }
-        float hp = Math.max(0.0f, living.getHealth());
-        float maxHp = Math.max(1.0f, living.getMaxHealth());
-        float absorption = Math.max(0.0f, living.getAbsorptionAmount());
-        int armor = living.getArmorValue();
-        int currentHostility = RenderUtils.getEntityHostility(living);
-        long nowMs = System.currentTimeMillis();
-        if (living.getId() != lastTrackedEntityId) {
-            lastTrackedEntityId = living.getId();
-            lastTrackedHostility = currentHostility;
-            aggroTransitionUntilMs = 0L;
-            aggroShouldShake = false;
-            trailingHealth = hp;
-        } else {
-            if (lastTrackedHostility == 1 && currentHostility == 2) {
-                aggroFromRgb = cfg.targetNeutralBarColor;
-                aggroTransitionDurationMs = 450L;
-                aggroTransitionUntilMs = nowMs + aggroTransitionDurationMs;
-                aggroShouldShake = true;
-            } else if (lastTrackedHostility == 2 && currentHostility == 1) {
-                aggroFromRgb = cfg.targetHostileBarColor;
-                aggroTransitionDurationMs = 350L;
-                aggroTransitionUntilMs = nowMs + aggroTransitionDurationMs;
-                aggroShouldShake = false;
-            }
-            lastTrackedHostility = currentHostility;
-            if (trailingHealth > hp) {
-                trailingHealth = Mth.lerp(0.15f, trailingHealth, hp);
-                if (trailingHealth - hp < 0.05f) {
-                    trailingHealth = hp;
+            int remainingTicks = -1;
+            if (authoritative instanceof net.minecraft.world.entity.monster.zombie.ZombieVillager serverZv) {
+                try {
+                    java.lang.reflect.Field f = net.minecraft.world.entity.monster.zombie.ZombieVillager.class.getDeclaredField("villagerConversionTime");
+                    f.setAccessible(true);
+                    remainingTicks = f.getInt(serverZv);
+                } catch (Throwable ignored) {
                 }
+            }
+            if (remainingTicks > 0) {
+                return List.of(Component.literal("Curing: " + formatEffectTicks(remainingTicks))
+                        .withStyle(ChatFormatting.GOLD));
+            }
+            long now = System.currentTimeMillis();
+            long started = CLIENT_CURING_START_MS.computeIfAbsent(living.getUUID(), _ -> now);
+            int elapsedTicks = (int) ((now - started) / 50L);
+            int estRemaining = Math.max(0, 4800 - elapsedTicks);
+            return List.of(Component.literal("Curing: ~" + formatEffectTicks(estRemaining))
+                    .withStyle(ChatFormatting.GOLD));
+        }
+        List<Component> lines = new ArrayList<>(3);
+        if (authoritative instanceof Animal animal) {
+            if (animal.isInLove()) {
+                int loveTicks = animal.getInLoveTime();
+                String timer = loveTicks > 0 ? (" (" + formatEffectTicks(loveTicks) + ")") : "";
+                lines.add(Component.literal("♥ In Love" + timer).withStyle(ChatFormatting.LIGHT_PURPLE));
             } else {
-                trailingHealth = hp;
+                int age = animal.getAge();
+                if (age >= 20) {
+                    lines.add(Component.literal("Breeding Cooldown: " + formatEffectTicks(age))
+                            .withStyle(ChatFormatting.GRAY));
+                }
             }
         }
-        Component animalStatusLine = getAnimalStatusLine(living);
-        List<MobEffectInstance> visibleEffects = new ArrayList<>();
-        for (MobEffectInstance inst : living.getActiveEffects()) {
-            if (inst.showIcon()) {
-                visibleEffects.add(inst);
+        if (authoritative instanceof net.minecraft.world.entity.AgeableMob ageable) {
+            if (ageable.isBaby() && isBabyGrowthPaused(ageable, living)) {
+                CLIENT_BABY_SEEN_MS.remove(living.getUUID());
+                lines.add(Component.literal("Baby Growth: Paused")
+                        .withStyle(ChatFormatting.GOLD));
+            } else {
+                int age = ageable.getAge();
+                if (age <= -20) {
+                    CLIENT_BABY_SEEN_MS.remove(living.getUUID());
+                    int pct = Mth.clamp(Math.round((1.0f + (age / 24000.0f)) * 100.0f), 0, 99);
+                    lines.add(Component.literal("Baby Growth: " + pct + "% (" + formatEffectTicks(-age) + ")")
+                            .withStyle(ChatFormatting.AQUA));
+                } else if (ageable.isBaby()) {
+                    long now = System.currentTimeMillis();
+                    long seenAt = CLIENT_BABY_SEEN_MS.computeIfAbsent(living.getUUID(), _ -> now);
+                    int elapsedTicks = (int) ((now - seenAt) / 50L);
+                    int estRemaining = Math.max(0, 24000 - elapsedTicks);
+                    int pct = Mth.clamp(Math.round((elapsedTicks / 24000.0f) * 100.0f), 0, 99);
+                    lines.add(Component.literal("Baby Growth: ~" + pct + "% (~" + formatEffectTicks(estRemaining) + ")")
+                            .withStyle(ChatFormatting.AQUA));
+                } else {
+                    CLIENT_BABY_SEEN_MS.remove(living.getUUID());
+                }
             }
         }
-        int displayHp = Mth.ceil(hp + absorption);
-        int displayMaxHp = Mth.ceil(maxHp);
-        String numStr = String.valueOf(displayHp);
-        String denStr = String.valueOf(displayMaxHp);
-        int fracW = (numStr.length() + 1 + denStr.length()) * 4 - 1;
-        int pad = 6;
-        int portraitSize = 36;
-        int portraitGap = 6;
-        int barW = 112;
-        int barH = 9;
-        int heartsDisplayCount = Math.clamp(Mth.ceil(maxHp / 2.0f), 1, 10);
-        int regularHp = Math.max(0, displayHp - Mth.ceil(absorption));
-        int multExtraW = (regularHp > 20) ? 18 : 0;
-        int heartsRowW = (heartsDisplayCount * 8 + 1) + multExtraW;
-        String armorText = armor > 0 ? String.valueOf(armor) : "";
-        int armorExtraW = armor > 0 ? (11 + font.width(armorText) + 6) : 0;
-        int headerFracExtraW = cfg.targetEntityUseHearts ? (4 + fracW) : 0;
-        int maxEntityNameW = Math.max(96, 145 - armorExtraW - headerFracExtraW);
-        Component entityTitleComp = Component.literal(entityName).withStyle(ChatFormatting.WHITE, ChatFormatting.BOLD);
-        List<net.minecraft.util.FormattedCharSequence> wrappedEntityTitle = font.split(entityTitleComp, maxEntityNameW);
-        int maxNameLineW = 0;
-        for (net.minecraft.util.FormattedCharSequence seq : wrappedEntityTitle) {
-            maxNameLineW = Math.max(maxNameLineW, font.width(seq));
-        }
-        int headerW = maxNameLineW + headerFracExtraW + armorExtraW;
-        int animalW = animalStatusLine != null ? font.width(animalStatusLine) : 0;
-        int effectsW = !visibleEffects.isEmpty() ? (Math.min(6, visibleEffects.size()) * 20 - 2) : 0;
-        int healthSectionW = cfg.targetEntityUseHearts ? heartsRowW : barW;
-        int rightContentW = Math.max(healthSectionW, Math.max(headerW, Math.max(animalW, effectsW)));
-        int titleBlockH = wrappedEntityTitle.size() * 11 - 1;
-        int rightContentH = titleBlockH + 2 + barH;
-        if (animalStatusLine != null) {
-            rightContentH += 11;
-        }
-        if (!visibleEffects.isEmpty()) {
-            rightContentH += 22;
-        }
-        if (cfg.targetShowModName) {
-            rightContentH += 11;
-        }
-        int targetW = pad * 2 + portraitSize + portraitGap + rightContentW;
-        int targetH = pad * 2 + Math.max(portraitSize, rightContentH);
-        int[] cardBounds = prepareTargetCard(graphics, cfg, targetW, targetH);
-        int x = cardBounds[0];
-        int y = cardBounds[1];
-        int panelW = cardBounds[2];
-        int panelH = cardBounds[3];
-        int portX = x + pad;
-        int portY = y + (panelH - portraitSize) / 2;
-        renderEntityPortraitBox(graphics, portX, portY, portraitSize, living);
-        int rightColX = portX + portraitSize + portraitGap;
-        int cursorY = y + (panelH - rightContentH) / 2;
-        if (cfg.targetEntityUseHearts) {
-            int headerFracX = rightColX + maxNameLineW + 4;
-            NumberRenderer.drawTinyFraction(
-                    graphics,
-                    headerFracX + fracW,
-                    cursorY,
-                    displayHp,
-                    displayMaxHp,
-                    0xFFFFFFFF
-            );
-        }
-        if (armor > 0) {
-            int armorTextW = font.width(armorText);
-            int armorRightX = x + panelW - pad;
-            graphics.text(font, armorText, armorRightX - armorTextW, cursorY, 0xFFE2E8F0, true);
-            Identifier armorTex = RenderUtils.getDominantArmorTexture(living);
-            graphics.blitSprite(RenderPipelines.GUI_TEXTURED, armorTex, armorRightX - armorTextW - 11, cursorY - 1, 9, 9);
-        }
-        for (net.minecraft.util.FormattedCharSequence seq : wrappedEntityTitle) {
-            graphics.text(font, seq, rightColX, cursorY, 0xFFFFFFFF, true);
-            cursorY += 11;
-        }
-        cursorY += 1;
-        if (cfg.targetEntityUseHearts) {
-            renderEntityHeartsRow(graphics, rightColX, cursorY, displayHp, Mth.ceil(absorption), heartsDisplayCount);
-        } else {
-            renderEntityHealthBar(graphics, living, rightColX, cursorY, rightContentW, barH, hp, maxHp, absorption, displayHp, displayMaxHp, fracW);
-        }
-        cursorY += barH + 3;
-        if (animalStatusLine != null) {
-            graphics.text(font, animalStatusLine, rightColX, cursorY, 0xFFFFFFFF, true);
-            cursorY += 11;
-        }
-        if (!visibleEffects.isEmpty()) {
-            int slotW = 20;
-            int count = Math.min(6, visibleEffects.size());
-            for (int i = 0; i < count; i++) {
-                MobEffectInstance inst = visibleEffects.get(i);
-                int slotX = rightColX + i * slotW;
-                Identifier iconSprite = Hud.getMobEffectSprite(inst.getEffect());
-                graphics.blitSprite(RenderPipelines.GUI_TEXTURED, iconSprite, slotX + 3, cursorY, 12, 12);
-                String timer = inst.isInfiniteDuration() ? "∞" : formatEffectTicks(inst.getDuration());
-                graphics.pose().pushMatrix();
-                graphics.pose().translate((float) (slotX + 9), (float) (cursorY + 13));
-                graphics.pose().scale(0.65f, 0.65f);
-                int tw = font.width(timer);
-                graphics.text(font, timer, -tw / 2, 0, 0xFFE2E8F0, true);
-                graphics.pose().popMatrix();
+        if (authoritative instanceof net.minecraft.world.entity.animal.equine.AbstractHorse horse) {
+            double speedBlocksPerSec = horse.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.MOVEMENT_SPEED) * 42.15778758471;
+            double jumpStrength = horse.getAttributeValue(net.minecraft.world.entity.ai.attributes.Attributes.JUMP_STRENGTH);
+            double jumpHeight = -0.1817584952 * Math.pow(jumpStrength, 3) + 3.689713992 * Math.pow(jumpStrength, 2) + 2.128599134 * jumpStrength - 0.343930367;
+            lines.add(Component.literal(String.format("Speed: %.1f m/s", speedBlocksPerSec))
+                    .withStyle(ChatFormatting.AQUA));
+            lines.add(Component.literal(String.format("Jump: %.1fm", Math.max(0.0, jumpHeight)))
+                    .withStyle(ChatFormatting.AQUA));
+            if (horse instanceof net.minecraft.world.entity.animal.equine.Llama llama) {
+                lines.add(Component.literal("Slots: " + (llama.getStrength() * 3))
+                        .withStyle(ChatFormatting.GRAY));
             }
-            cursorY += 22;
         }
-        if (cfg.targetShowModName) {
-            graphics.text(font, Component.literal(modName).withStyle(ChatFormatting.BLUE, ChatFormatting.ITALIC), rightColX, cursorY, 0xFF5599FF, true);
+        if (authoritative instanceof net.minecraft.world.entity.npc.villager.Villager villager) {
+            var data = villager.getVillagerData();
+            String profKey = data.profession().unwrapKey()
+                    .map(k -> k.identifier().getPath())
+                    .orElse("none");
+            if (!"none".equals(profKey) && !"nitwit".equals(profKey)) {
+                String tierName = switch (data.level()) {
+                    case 1 -> "Novice";
+                    case 2 -> "Apprentice";
+                    case 3 -> "Journeyman";
+                    case 4 -> "Expert";
+                    default -> "Master";
+                };
+                lines.add(Component.literal(tierName + " " + RenderUtils.toTitleCase(profKey))
+                        .withStyle(ChatFormatting.GREEN));
+            } else if ("nitwit".equals(profKey)) {
+                lines.add(Component.literal("Nitwit").withStyle(ChatFormatting.GRAY));
+            }
         }
+        if (living instanceof net.minecraft.world.entity.monster.Creeper creeper && creeper.getSwellDir() > 0) {
+            lines.add(Component.literal("Ignited!").withStyle(ChatFormatting.RED, ChatFormatting.BOLD));
+        }
+        return lines;
+    }
+
+    private static int resolveTargetInfoY(HudConfig cfg, int screenHeight, int panelHeight) {
+        int baseY = HudLayoutManager.resolveStackedY(
+                HudLayoutManager.Module.TARGET_INFO,
+                cfg.targetInfoAnchor,
+                screenHeight,
+                panelHeight,
+                cfg.targetInfoOffsetY
+        );
+        if (cfg.targetInfoAnchor == ScreenAnchor.TOP_CENTER) {
+            int resolvedY = baseY;
+            if (activeBossBarBottomY > 0) {
+                resolvedY = Math.max(resolvedY, activeBossBarBottomY + 4);
+            }
+            Minecraft mc = Minecraft.getInstance();
+            Object tabOverlay = getPlayerTabOverlay(mc);
+            boolean tabShown = mc.options.keyPlayerList.isDown() || isTabOverlayVisible(tabOverlay);
+            if (tabShown && mc.getConnection() != null) {
+                int playerCount = Math.clamp(mc.getConnection().getListedOnlinePlayers().size(), 1, 80);
+                int rows = Math.min(20, playerCount);
+                int headerFooterH = measureTabHeaderFooterHeight(mc, tabOverlay);
+                int screenTabBottomY = 10 + rows * 9 + headerFooterH + 8;
+                float effectiveScale = 0.75f * Mth.clamp(cfg.targetInfoScale / 100.0f, 0.5f, 2.0f);
+                int scaledTabBottomY = Mth.ceil(screenTabBottomY / Math.max(0.1f, effectiveScale));
+                resolvedY = Math.max(resolvedY, scaledTabBottomY);
+            }
+            return resolvedY;
+        }
+        return baseY;
     }
     public static void renderEntityPortraitBox(GuiGraphicsExtractor graphics, int x, int y, int size, LivingEntity living) {
         renderEntityPortraitBox(graphics, x, y, size, living, null);
@@ -1993,8 +2870,36 @@ public class TargetInfoHud {
         );
     }
 
+    private static Object getPlayerTabOverlay(Minecraft mc) {
+        try {
+            for (java.lang.reflect.Field gf : mc.gui.getClass().getDeclaredFields()) {
+                if (net.minecraft.client.gui.components.PlayerTabOverlay.class.isAssignableFrom(gf.getType())) {
+                    gf.setAccessible(true);
+                    return gf.get(mc.gui);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
     private static final Map<java.util.UUID, Long> CLIENT_CURING_START_MS = new HashMap<>();
     private static final Map<java.util.UUID, Long> CLIENT_BABY_SEEN_MS = new HashMap<>();
+
+    private static boolean isTabOverlayVisible(Object tabList) {
+        if (tabList == null) return false;
+        try {
+            for (java.lang.reflect.Field f : tabList.getClass().getDeclaredFields()) {
+                if (f.getType() == boolean.class) {
+                    f.setAccessible(true);
+                    if (f.getBoolean(tabList)) {
+                        return true;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        return false;
+    }
     private static Entity resolveServerEntityIfIntegrated(Entity clientEntity) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.getSingleplayerServer() == null || mc.level == null || clientEntity == null) {
@@ -2006,72 +2911,30 @@ public class TargetInfoHud {
         }
         return serverLevel.getEntity(clientEntity.getUUID());
     }
-    private static Component getAnimalStatusLine(LivingEntity living) {
-        Entity serverEntity = resolveServerEntityIfIntegrated(living);
-        LivingEntity authoritative = (serverEntity instanceof LivingEntity) ? (LivingEntity) serverEntity : living;
-        if (living instanceof net.minecraft.world.entity.monster.zombie.ZombieVillager zv) {
-            if (!zv.isConverting()) {
-                CLIENT_CURING_START_MS.remove(living.getUUID());
-                return null;
-            }
-            int remainingTicks = -1;
-            if (authoritative instanceof net.minecraft.world.entity.monster.zombie.ZombieVillager serverZv) {
-                try {
-                    java.lang.reflect.Field f = net.minecraft.world.entity.monster.zombie.ZombieVillager.class.getDeclaredField("villagerConversionTime");
-                    f.setAccessible(true);
-                    remainingTicks = f.getInt(serverZv);
-                } catch (Throwable ignored) {
+
+    private static int measureTabHeaderFooterHeight(Minecraft mc, Object tabList) {
+        if (tabList == null) return 0;
+        int extraH = 0;
+        try {
+            int maxWidth = Math.max(100, mc.getWindow().getGuiScaledWidth() - 50);
+            for (java.lang.reflect.Field f : tabList.getClass().getDeclaredFields()) {
+                if (Component.class.isAssignableFrom(f.getType())) {
+                    try {
+                        f.setAccessible(true);
+                        Object val = f.get(tabList);
+                        if (val instanceof Component comp && !comp.getString().isEmpty()) {
+                            int lines = mc.font.split(comp, maxWidth).size();
+                            if (lines > 0) {
+                                extraH += lines * 9 + 4;
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    }
                 }
             }
-            if (remainingTicks > 0) {
-                return Component.literal("Curing: " + formatEffectTicks(remainingTicks))
-                        .withStyle(ChatFormatting.GOLD);
-            }
-            long now = System.currentTimeMillis();
-            long started = CLIENT_CURING_START_MS.computeIfAbsent(living.getUUID(), _ -> now);
-            int elapsedTicks = (int) ((now - started) / 50L);
-            int estRemaining = Math.max(0, 4800 - elapsedTicks);
-            return Component.literal("Curing: ~" + formatEffectTicks(estRemaining))
-                    .withStyle(ChatFormatting.GOLD);
+        } catch (Throwable ignored) {
         }
-        if (authoritative instanceof Animal animal) {
-            if (animal.isInLove()) {
-                int loveTicks = animal.getInLoveTime();
-                String timer = loveTicks > 0 ? (" (" + formatEffectTicks(loveTicks) + ")") : "";
-                return Component.literal("♥ In Love" + timer).withStyle(ChatFormatting.LIGHT_PURPLE);
-            }
-            int age = animal.getAge();
-            if (age >= 20) {
-                return Component.literal("Breeding Cooldown: " + formatEffectTicks(age))
-                        .withStyle(ChatFormatting.GRAY);
-            }
-        }
-        if (authoritative instanceof net.minecraft.world.entity.AgeableMob ageable) {
-            if (ageable.isBaby() && isBabyGrowthPaused(ageable, living)) {
-                CLIENT_BABY_SEEN_MS.remove(living.getUUID());
-                return Component.literal("Baby Growth: Paused")
-                        .withStyle(ChatFormatting.GOLD);
-            }
-            int age = ageable.getAge();
-            if (age <= -20) {
-                CLIENT_BABY_SEEN_MS.remove(living.getUUID());
-                int pct = Mth.clamp(Math.round((1.0f + (age / 24000.0f)) * 100.0f), 0, 99);
-                return Component.literal("Baby Growth: " + pct + "% (" + formatEffectTicks(-age) + ")")
-                        .withStyle(ChatFormatting.AQUA);
-            }
-            if (ageable.isBaby()) {
-                long now = System.currentTimeMillis();
-                long seenAt = CLIENT_BABY_SEEN_MS.computeIfAbsent(living.getUUID(), _ -> now);
-                int elapsedTicks = (int) ((now - seenAt) / 50L);
-                int estRemaining = Math.max(0, 24000 - elapsedTicks);
-                int pct = Mth.clamp(Math.round((elapsedTicks / 24000.0f) * 100.0f), 0, 99);
-                return Component.literal("Baby Growth: ~" + pct + "% (~" + formatEffectTicks(estRemaining) + ")")
-                        .withStyle(ChatFormatting.AQUA);
-            } else {
-                CLIENT_BABY_SEEN_MS.remove(living.getUUID());
-            }
-        }
-        return null;
+        return extraH;
     }
     private static boolean isBabyGrowthPaused(net.minecraft.world.entity.AgeableMob authoritative, LivingEntity clientEntity) {
         for (net.minecraft.world.entity.AgeableMob target : new net.minecraft.world.entity.AgeableMob[]{
@@ -2140,18 +3003,43 @@ public class TargetInfoHud {
         return Math.round(smoothedPanelH);
     }
     public static int activeBossBarBottomY = 0;
-    private static int resolveTargetInfoY(HudConfig cfg, int screenHeight, int panelHeight) {
-        int baseY = HudLayoutManager.resolveStackedY(
-                HudLayoutManager.Module.TARGET_INFO,
-                cfg.targetInfoAnchor,
-                screenHeight,
-                panelHeight,
-                cfg.targetInfoOffsetY
-        );
-        if (cfg.targetInfoAnchor == ScreenAnchor.TOP_CENTER && activeBossBarBottomY > 0) {
-            return Math.max(baseY, activeBossBarBottomY + 4);
+    private enum ContainerGuiLayout {
+        GENERIC,
+        FURNACE,
+        ALLOY_SMELTER,
+        BREWING_STAND,
+        HOPPER,
+        CAMPFIRE,
+        GRID_3X3,
+        DYNAMIC_GUI
+    }
+
+    private record DynamicSlotPos(int x, int y) {
+    }
+
+    private record DynamicGuiBlueprint(int width, int height, List<DynamicSlotPos> slots) {
+    }
+
+    private record BlockContentsInfo(
+            ContainerGuiLayout layout,
+            List<ContentEntry> entries,
+            List<Component> labels,
+            float fuelPct,
+            float progressPct,
+            boolean hasOverflow,
+            DynamicGuiBlueprint dynamicBlueprint
+    ) {
+        BlockContentsInfo(List<ContentEntry> entries, Component label) {
+            this(ContainerGuiLayout.GENERIC, entries, label != null ? List.of(label) : List.of(), 0.0f, 0.0f, false, null);
         }
-        return baseY;
+
+        BlockContentsInfo(ContainerGuiLayout layout, List<ContentEntry> entries, Component label, float fuelPct, float progressPct) {
+            this(layout, entries, label != null ? List.of(label) : List.of(), fuelPct, progressPct, false, null);
+        }
+
+        BlockContentsInfo(ContainerGuiLayout layout, List<ContentEntry> entries, List<Component> labels, float fuelPct, float progressPct, boolean hasOverflow) {
+            this(layout, entries, labels, fuelPct, progressPct, hasOverflow, null);
+        }
     }
 
     private static int[] prepareTargetCard(GuiGraphicsExtractor graphics, HudConfig cfg, int targetW, int targetH) {

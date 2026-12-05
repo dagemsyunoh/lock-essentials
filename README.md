@@ -1,8 +1,8 @@
 # Lock's Essentials (`lock-essentials`)
 
 A modular, client-side quality-of-life suite for **Minecraft 26.3 (Fabric)** combining a customizable HUD overhaul, 3D
-world overlays, camera zoom and fullbright tweaks, hotbar/inventory slot cycling, and a unified in-game configuration
-menu into a single bundled mod.
+world overlays, camera zoom and fullbright tweaks, hotbar/inventory slot cycling, Armor/Elytra quickswapping, and a
+unified in-game configuration menu into a single bundled mod.
 
 ---
 
@@ -53,20 +53,40 @@ All HUD elements support customizable scaling, screen anchors, X/Y offsets, and 
 * **Notification Warnings:** Configurable threshold alerts and repeat intervals for low equipment durability and filling
   inventory slots with independent Note Block instruments, 0–24 note pitches, and 0–3 ring counts.
 * **Status Effects:** Active status effect cards featuring shrinking timer bars, `MM:SS` countdown text, or both.
-* **Target Block/Entity Information:** Inspects targeted blocks (harvest tool check, Chiseled Bookshelf slot grids,
-  exact GUI layouts and live fuel/brew gauges for ≤9-slot containers, merged Large Chest/container stacks with
-  ellipsis overflow, Lectern pages, Jukeboxes, Decorated/Flower Pots, Redstone states/delays/modes, and merged Piston
-  Heads) and entities (HP bar or hearts, hostility colors, armor, effects) alongside customizable 3D entity portrait
-  calibration.
+* **Target Block/Entity Information:** Comprehensive Jade-style block and entity inspection alongside customizable 3D
+  entity portrait calibration:
+  * **Containers & Machines:** Exact GUI layouts and live fuel/progress gauges for Furnaces, Smokers, Blast Furnaces,
+    Brewing Stands, Alloy Smelters (such as BetterEnd's End Stone Smelter), Hoppers (with locked state), Crafters (with
+    disabled slots), Dispensers/Droppers, and Campfires, plus **automatic GUI slot coordinate capture** for any custom
+    modded machine, merged Large Chest/container stacks with ellipsis overflow, Lectern pages, Jukeboxes,
+    Decorated/Flower Pots, Wooden Shelves, Chiseled Bookshelf slot grids (with individual slot hover and enchanted book
+    names), and `"What could it be?"` indicators for unopened loot-table containers.
+  * **Multiplayer Server Sync & Persistence:** Asynchronous per-server/per-world NBT caching (`lock-hud-containers/`)
+    for opened containers and native **Bookshelf Inspector** server-protocol compatibility for live Chiseled Bookshelf,
+    Lectern, and Wooden Shelf inspection without requiring the client mod.
+  * **Technical & World Blocks:** Harvest tool and tier checks (`✔` / `✖`), crop/stem/wart/berry/cocoa/pitcher growth
+    percentages, Beehive bee counts and honey levels, Composter fill levels, Redstone power/delays/comparator modes,
+    merged Piston Heads, Mob Spawner entity types, Command Block stored commands, and Trial Spawner state, ominous
+    status, and cooldown timers.
+  * **Entities & Pets:** Live 3D entity portraits (with Golden Dandelion baby growth-pause badges), hostility-colored
+    health bars or tiered hearts with absorption, armor values, active status effects, tamed pet `Owner: <Name>`
+    resolution, Horse/Camel/Llama speed, jump height, and slot counts, Villager professions and tiers, animal love and
+    breeding cooldowns, baby growth timers, Zombie Villager curing timers, Creeper ignition/TNT fuse countdowns, Item
+    Frame contents, and Painting titles/artists.
 * **World Info Panel:** Displays block coordinates, biome, 8-point cardinal direction, world day counter, and 24-hour
   clock with optional item-carrying requirements.
 
 ### Lock's Inventory (`lock-inventory`)
 
+* **Armor / Elytra Quickswap (`N` / Mid-Air `Space`):** Press **Jump** (`Space`) while already airborne (double-Spacebar
+  or stepping off a ledge) to automatically equip your highest-ranked **Elytra** (`Mending`, `Unbreaking`, remaining
+  durability) and start gliding immediately, then automatically re-equip your highest-ranked **Chestplate** upon
+  touching the ground or entering liquid (`N` toggles quickswapping on/off with an actionbar status indicator).
 * **Container Tooltip Previews:** Renders 9-column beveled container-tinted slot grids and color-coded capacity fill
-  bars inside inventory tooltips for Shulker Boxes, Bundles, Ender Chests (with persistent per-world/per-server disk
+  bars inside inventory tooltips for Shulker Boxes, Bundles, Ender Chests (with asynchronous per-world/per-server disk
   caching), and modded NBT containers, complete with color-coded `+` cursor insertion badges, full-range scroll-wheel
-  slot selection (including all 64 Bundle items), and floating selected-item/nested-container popups.
+  slot selection (including all 64 Bundle items and live selection sync with **Easy Shulker Boxes**), and floating
+  selected-item/nested-container popups.
 * **Slot Cycler (`J` / `K` / `Left Alt`):** Seamlessly rotates items between your inventory columns and hotbar with
   smooth cross-slot glide animations, single-slot or full-hotbar (`Left Alt`) cycling, an expandable 3-row whole-hotbar
   preview that lifts surrounding HUD bars, optional `Alt + Scroll` cycling, empty-slot skipping, and a compact Vertical
@@ -99,7 +119,8 @@ All HUD elements support customizable scaling, screen anchors, X/Y offsets, and 
 
 * **Open Unified Settings:** Press the configured **Open Settings Key** in-game or via **Mod Menu**.
 * **Default Hotkeys:** `F6` (Light Level Overlay), `F7` (Redstone Overlay), `F8` (Toggle Fullbright), `Z` (Hold to
-  Zoom), `X` (Zoom Out), `C` (Zoom In), `J` (Cycle Slot Down), `K` (Cycle Slot Up), `Left Alt` (Whole Hotbar Modifier).
+  Zoom), `X` (Zoom Out), `C` (Zoom In), `J` (Cycle Slot Down), `K` (Cycle Slot Up), `Left Alt` (Whole Hotbar Modifier),
+  `N` (Toggle Armor / Elytra Quickswap).
 * **Config Files (`.minecraft/config/Lock's Configs/`):** `lock-core.json`, `lock-hud.json`, `lock-hud-portraits.json`,
   `lock-hud-portrait-groups.json`, `lock-overlays.json`, `lock-tweaks.json`, and `lock-inventory.json`. *(Legacy
   `.json` files in `.minecraft/config/` are migrated automatically.)*
