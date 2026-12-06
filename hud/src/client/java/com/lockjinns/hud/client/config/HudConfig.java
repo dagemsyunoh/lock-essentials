@@ -157,6 +157,8 @@ public class HudConfig {
     // ==========================================
     public boolean targetInfoEnabled = true;
     public boolean targetShowBlocks = true;
+    public boolean targetShowLiquids = false;
+    public int targetPresyncRadius = 6;
     public boolean targetShowHarvestTool = true;
     public BlockContentsDisplayMode targetBlockContentsMode = BlockContentsDisplayMode.BOTH;
     public boolean targetSmallContainerExactLayout = true;
@@ -212,6 +214,7 @@ public class HudConfig {
             INSTANCE.targetChiseledBookshelfMode = ChiseledBookshelfDisplayMode.ALL_SLOTS;
         }
         INSTANCE.targetContainerMaxSlots = Mth.clamp(INSTANCE.targetContainerMaxSlots, 0, 54);
+        INSTANCE.targetPresyncRadius = Mth.clamp(INSTANCE.targetPresyncRadius, 0, 10);
         save();
     }
 

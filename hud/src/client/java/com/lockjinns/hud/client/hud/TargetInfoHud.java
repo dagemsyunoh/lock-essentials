@@ -52,180 +52,14 @@ public class TargetInfoHud {
     private static int currentRenderedHeight = 0;
     private static float smoothedPanelW = 0.0f;
     private static float smoothedPanelH = 0.0f;
+    private static final Map<String, BrewingProgressData> JADE_BREWING_PROGRESS = new HashMap<>();
+    private static float smoothedPanelY = Float.NaN;
     private static long lastFrameMs = 0L;
 
     private static final Map<String, FurnaceProgressData> JADE_FURNACE_PROGRESS = new HashMap<>();
+    private static float lastFrameDt = 0.016f;
     private static final Map<String, List<ItemStack>> OPENED_CONTAINER_CACHE = new HashMap<>();
-
-    public static void applyJadeServerBlockData(ClientLevel level, BlockPos pos, net.minecraft.nbt.CompoundTag tag) {
-        if (level == null || pos == null || tag == null || tag.isEmpty()) return;
-        Minecraft mc = Minecraft.getInstance();
-        ensureContainerCacheLoaded(mc);
-        var ops = level.registryAccess().createSerializationContext(net.minecraft.nbt.NbtOps.INSTANCE);
-
-        net.minecraft.world.level.block.entity.BlockEntity be = level.getBlockEntity(pos);
-        int defaultSize = (be instanceof net.minecraft.world.Container c) ? c.getContainerSize() : 27;
-        if (defaultSize <= 0) defaultSize = 27;
-
-        String posKey = level.dimension().identifier() + "|" + pos.asLong();
-        List<ItemStack> parsedSlots = null;
-
-        // 1. Decode Jade's FurnaceProvider$Data ("minecraft:furnace" -> CompoundTag via NbtOps OR ByteArrayTag via StreamCodec)
-        net.minecraft.nbt.Tag rawFurnaceTag = tag.get("minecraft:furnace");
-        if (rawFurnaceTag instanceof net.minecraft.nbt.CompoundTag fTag) {
-            int spent = fTag.getIntOr("progress", 0);
-            int total = fTag.getIntOr("total", 200);
-            if (spent > 0 && total > 0) {
-                JADE_FURNACE_PROGRESS.put(posKey, new FurnaceProgressData(spent, total, System.currentTimeMillis()));
-            } else {
-                JADE_FURNACE_PROGRESS.remove(posKey);
-            }
-            var invOpt = fTag.getList("inventory");
-            if (invOpt.isPresent()) {
-                parsedSlots = new ArrayList<>(Math.max(3, defaultSize));
-                for (int i = 0; i < invOpt.get().size(); i++) {
-                    var itemCompOpt = invOpt.get().getCompound(i);
-                    ItemStack decoded = itemCompOpt.map(compoundTag -> ItemStack.OPTIONAL_CODEC.parse(ops, compoundTag).result().orElse(ItemStack.EMPTY)).orElse(ItemStack.EMPTY);
-                    parsedSlots.add(decoded);
-                }
-            }
-        } else if (rawFurnaceTag instanceof net.minecraft.nbt.ByteArrayTag byteArrTag && byteArrTag.getAsByteArray().length > 0) {
-            io.netty.buffer.ByteBuf rawBuf = io.netty.buffer.Unpooled.wrappedBuffer(byteArrTag.getAsByteArray());
-            try {
-                net.minecraft.network.RegistryFriendlyByteBuf regBuf =
-                        new net.minecraft.network.RegistryFriendlyByteBuf(rawBuf, level.registryAccess());
-                int spent = net.minecraft.network.codec.ByteBufCodecs.VAR_INT.decode(regBuf);
-                int total = net.minecraft.network.codec.ByteBufCodecs.VAR_INT.decode(regBuf);
-                if (spent > 0 && total > 0) {
-                    JADE_FURNACE_PROGRESS.put(posKey, new FurnaceProgressData(spent, total, System.currentTimeMillis()));
-                } else {
-                    JADE_FURNACE_PROGRESS.remove(posKey);
-                }
-                List<ItemStack> inv = ItemStack.OPTIONAL_LIST_STREAM_CODEC.decode(regBuf);
-                parsedSlots = new ArrayList<>(Math.max(3, defaultSize));
-                parsedSlots.addAll(inv);
-                while (parsedSlots.size() < defaultSize) {
-                    parsedSlots.add(ItemStack.EMPTY);
-                }
-            } catch (Throwable t) {
-                org.slf4j.LoggerFactory.getLogger("lock-hud-jade").warn("[LockHUD] Failed to decode Jade furnace tag: {}", rawFurnaceTag, t);
-            } finally {
-                rawBuf.release();
-            }
-        } else if (rawFurnaceTag != null) {
-            org.slf4j.LoggerFactory.getLogger("lock-hud-jade").info("[LockHUD] Unexpected minecraft:furnace tag type {}: {}", rawFurnaceTag.getClass().getSimpleName(), rawFurnaceTag);
-        }
-
-        // 2. Decode Jade's ItemStorageProvider ("jade:item_storage" -> CompoundTag OR ByteArrayTag)
-        if (parsedSlots == null) {
-            net.minecraft.nbt.Tag rawStorageTag = tag.get("jade:item_storage");
-            if (rawStorageTag instanceof net.minecraft.nbt.CompoundTag sTag) {
-                var groupsOpt = sTag.getList("value");
-                if (groupsOpt.isPresent()) {
-                    parsedSlots = new ArrayList<>(defaultSize);
-                    for (int g = 0; g < groupsOpt.get().size(); g++) {
-                        var groupCompOpt = groupsOpt.get().getCompound(g);
-                        if (groupCompOpt.isEmpty()) continue;
-                        var viewsOpt = groupCompOpt.get().getList("views");
-                        if (viewsOpt.isEmpty()) continue;
-                        for (int v = 0; v < viewsOpt.get().size(); v++) {
-                            var itemCompOpt = viewsOpt.get().getCompound(v);
-                            if (itemCompOpt.isEmpty()) continue;
-                            ItemStack decoded = ItemStack.OPTIONAL_CODEC.parse(ops, itemCompOpt.get()).result().orElse(ItemStack.EMPTY);
-                            if (!decoded.isEmpty()) {
-                                var customData = decoded.get(net.minecraft.core.component.DataComponents.CUSTOM_DATA);
-                                if (customData != null) {
-                                    int jadeCount = customData.copyTag().getIntOr("__JadeCount", 0);
-                                    if (jadeCount > 0) {
-                                        decoded.setCount(jadeCount);
-                                        decoded.remove(net.minecraft.core.component.DataComponents.CUSTOM_DATA);
-                                    }
-                                }
-                                parsedSlots.add(decoded);
-                            }
-                        }
-                    }
-                }
-            } else if (rawStorageTag instanceof net.minecraft.nbt.ByteArrayTag storageBytes && storageBytes.getAsByteArray().length > 0) {
-                io.netty.buffer.ByteBuf rawBuf = io.netty.buffer.Unpooled.wrappedBuffer(storageBytes.getAsByteArray());
-                try {
-                    net.minecraft.network.RegistryFriendlyByteBuf regBuf =
-                            new net.minecraft.network.RegistryFriendlyByteBuf(rawBuf, level.registryAccess());
-                    Identifier.STREAM_CODEC.decode(regBuf); // key
-                    int groupCount = net.minecraft.network.codec.ByteBufCodecs.VAR_INT.decode(regBuf);
-                    parsedSlots = new ArrayList<>(defaultSize);
-                    for (int g = 0; g < groupCount; g++) {
-                        int viewCount = net.minecraft.network.codec.ByteBufCodecs.VAR_INT.decode(regBuf);
-                        for (int v = 0; v < viewCount; v++) {
-                            ItemStack decoded = ItemStack.OPTIONAL_STREAM_CODEC.decode(regBuf);
-                            if (!decoded.isEmpty()) {
-                                var customData = decoded.get(net.minecraft.core.component.DataComponents.CUSTOM_DATA);
-                                if (customData != null) {
-                                    int jadeCount = customData.copyTag().getIntOr("__JadeCount", 0);
-                                    if (jadeCount > 0) {
-                                        decoded.setCount(jadeCount);
-                                        decoded.remove(net.minecraft.core.component.DataComponents.CUSTOM_DATA);
-                                    }
-                                }
-                                parsedSlots.add(decoded);
-                            }
-                        }
-                        boolean hasExtraData = regBuf.readBoolean();
-                        if (hasExtraData) {
-                            net.minecraft.network.codec.ByteBufCodecs.COMPOUND_TAG.decode(regBuf);
-                        }
-                    }
-                } catch (Throwable t) {
-                    org.slf4j.LoggerFactory.getLogger("lock-hud-jade").warn("[LockHUD] Failed to decode Jade item_storage bytes", t);
-                } finally {
-                    rawBuf.release();
-                }
-            }
-        }
-
-        // 3. Fallback: check standard "Items" list if present
-        if (parsedSlots == null && tag.getList("Items").isPresent()) {
-            var itemsList = tag.getList("Items").get();
-            parsedSlots = new ArrayList<>(defaultSize);
-            for (int i = 0; i < defaultSize; i++) parsedSlots.add(ItemStack.EMPTY);
-            for (int i = 0; i < itemsList.size(); i++) {
-                var itemCompOpt = itemsList.getCompound(i);
-                if (itemCompOpt.isEmpty()) continue;
-                var itemComp = itemCompOpt.get();
-                int slot = itemComp.getByteOr("Slot", (byte) i);
-                if (slot < 0) slot = i;
-                while (parsedSlots.size() <= slot) {
-                    parsedSlots.add(ItemStack.EMPTY);
-                }
-                ItemStack decoded = ItemStack.OPTIONAL_CODEC.parse(ops, itemComp).result().orElse(ItemStack.EMPTY);
-                parsedSlots.set(slot, decoded);
-            }
-        }
-
-        if (parsedSlots != null) {
-            if (stackListsDiffer(OPENED_CONTAINER_CACHE.get(posKey), parsedSlots)) {
-                OPENED_CONTAINER_CACHE.put(posKey, parsedSlots);
-                markContainerCacheDirty();
-            }
-
-            if (be instanceof net.minecraft.world.level.block.entity.ChiseledBookShelfBlockEntity shelfBe) {
-                for (int i = 0; i < 6 && i < parsedSlots.size(); i++) {
-                    shelfBe.setItem(i, parsedSlots.get(i));
-                }
-            } else if (be instanceof net.minecraft.world.level.block.entity.LecternBlockEntity lecternBe && !parsedSlots.isEmpty()) {
-                lecternBe.setBook(parsedSlots.getFirst());
-            } else if (be instanceof net.minecraft.world.level.block.entity.ShelfBlockEntity shelfBlockBe) {
-                for (int i = 0; i < 3 && i < parsedSlots.size(); i++) {
-                    shelfBlockBe.setItem(i, parsedSlots.get(i));
-                }
-            }
-        } else if (tag.contains("jade:item_storage") && !tag.getBooleanOr("Loot", false)) {
-            if (!OPENED_CONTAINER_CACHE.containsKey(posKey)) {
-                OPENED_CONTAINER_CACHE.put(posKey, List.of());
-                markContainerCacheDirty();
-            }
-        }
-    }
+    private static java.lang.reflect.Field mainCameraField = null;
     private static final Set<String> PLACED_CONTAINER_BLOCKS = new HashSet<>();
     private static final Map<String, DynamicGuiBlueprint> MODDED_GUI_LAYOUTS = new HashMap<>();
     private static final Map<String, Long> TRIAL_SPAWNER_COOLDOWN_START_MS = new HashMap<>();
@@ -357,33 +191,7 @@ public class TargetInfoHud {
         PLACED_CONTAINER_BLOCKS.add(key);
         OPENED_CONTAINER_CACHE.putIfAbsent(key, List.of());
     }
-
-    private static boolean isUnopenedLootContainer(ClientLevel level, BlockPos pos, net.minecraft.world.level.block.entity.BlockEntity be) {
-        if (be instanceof net.minecraft.world.level.block.entity.RandomizableContainerBlockEntity lootBe && lootBe.getLootTable() != null) {
-            return true;
-        }
-        // In singleplayer, if lootBe.getLootTable() is null, we already know it's genuinely empty
-        if (Minecraft.getInstance().getSingleplayerServer() != null) {
-            return false;
-        }
-        // On multiplayer, if we have never opened or placed this loot-capable container, treat it as unopened loot
-        if (!(be instanceof net.minecraft.world.level.block.entity.RandomizableContainerBlockEntity)) {
-            return false;
-        }
-        ensureContainerCacheLoaded(Minecraft.getInstance());
-        String key = level.dimension().identifier() + "|" + pos.asLong();
-        if (OPENED_CONTAINER_CACHE.containsKey(key) || PLACED_CONTAINER_BLOCKS.contains(key)) {
-            return false;
-        }
-        BlockState state = level.getBlockState(pos);
-        if (state.getBlock() instanceof ChestBlock
-                && state.hasProperty(ChestBlock.TYPE)
-                && state.getValue(ChestBlock.TYPE) != net.minecraft.world.level.block.state.properties.ChestType.SINGLE) {
-            String neighborKey = level.dimension().identifier() + "|" + pos.relative(ChestBlock.getConnectedDirection(state)).asLong();
-            return !OPENED_CONTAINER_CACHE.containsKey(neighborKey) && !PLACED_CONTAINER_BLOCKS.contains(neighborKey);
-        }
-        return true;
-    }
+    private static boolean mainCameraFieldChecked = false;
 
     private static void markContainerCacheDirty() {
         containerCacheDirty = true;
@@ -632,15 +440,239 @@ public class TargetInfoHud {
         return currentRenderedHeight;
     }
 
-    private static void resetState() {
-        HudLayoutManager.resetModule(HudLayoutManager.Module.TARGET_INFO);
-        lastTrackedEntityId = -1;
-        lastTrackedHostility = -1;
-        aggroTransitionUntilMs = 0L;
-        aggroShouldShake = false;
-        smoothedPanelW = 0.0f;
-        smoothedPanelH = 0.0f;
-        lastFrameMs = 0L;
+    public static void applyJadeServerBlockData(ClientLevel level, BlockPos pos, net.minecraft.nbt.CompoundTag tag) {
+        if (level == null || pos == null || tag == null || tag.isEmpty()) return;
+        Minecraft mc = Minecraft.getInstance();
+        ensureContainerCacheLoaded(mc);
+        var ops = level.registryAccess().createSerializationContext(net.minecraft.nbt.NbtOps.INSTANCE);
+
+        net.minecraft.world.level.block.entity.BlockEntity be = level.getBlockEntity(pos);
+        int defaultSize = (be instanceof net.minecraft.world.Container c) ? c.getContainerSize() : 27;
+        if (defaultSize <= 0) defaultSize = 27;
+
+        String posKey = level.dimension().identifier() + "|" + pos.asLong();
+        List<ItemStack> parsedSlots = null;
+
+        // 1. Decode Jade's FurnaceProvider$Data ("minecraft:furnace" -> CompoundTag via NbtOps OR ByteArrayTag via StreamCodec)
+        net.minecraft.nbt.Tag rawFurnaceTag = tag.get("minecraft:furnace");
+        if (rawFurnaceTag instanceof net.minecraft.nbt.CompoundTag fTag) {
+            int spent = fTag.getIntOr("progress", 0);
+            int total = fTag.getIntOr("total", 200);
+            if (spent > 0 && total > 0) {
+                JADE_FURNACE_PROGRESS.put(posKey, new FurnaceProgressData(spent, total, System.currentTimeMillis()));
+            } else {
+                JADE_FURNACE_PROGRESS.remove(posKey);
+            }
+            var invOpt = fTag.getList("inventory");
+            if (invOpt.isPresent()) {
+                parsedSlots = new ArrayList<>(Math.max(3, defaultSize));
+                for (int i = 0; i < invOpt.get().size(); i++) {
+                    var itemCompOpt = invOpt.get().getCompound(i);
+                    ItemStack decoded = itemCompOpt.map(compoundTag -> ItemStack.OPTIONAL_CODEC.parse(ops, compoundTag).result().orElse(ItemStack.EMPTY)).orElse(ItemStack.EMPTY);
+                    parsedSlots.add(decoded);
+                }
+            }
+        } else if (rawFurnaceTag instanceof net.minecraft.nbt.ByteArrayTag byteArrTag && byteArrTag.getAsByteArray().length > 0) {
+            io.netty.buffer.ByteBuf rawBuf = io.netty.buffer.Unpooled.wrappedBuffer(byteArrTag.getAsByteArray());
+            try {
+                net.minecraft.network.RegistryFriendlyByteBuf regBuf =
+                        new net.minecraft.network.RegistryFriendlyByteBuf(rawBuf, level.registryAccess());
+                int spent = net.minecraft.network.codec.ByteBufCodecs.VAR_INT.decode(regBuf);
+                int total = net.minecraft.network.codec.ByteBufCodecs.VAR_INT.decode(regBuf);
+                if (spent > 0 && total > 0) {
+                    JADE_FURNACE_PROGRESS.put(posKey, new FurnaceProgressData(spent, total, System.currentTimeMillis()));
+                } else {
+                    JADE_FURNACE_PROGRESS.remove(posKey);
+                }
+                List<ItemStack> inv = ItemStack.OPTIONAL_LIST_STREAM_CODEC.decode(regBuf);
+                parsedSlots = new ArrayList<>(Math.max(3, defaultSize));
+                parsedSlots.addAll(inv);
+                while (parsedSlots.size() < defaultSize) {
+                    parsedSlots.add(ItemStack.EMPTY);
+                }
+            } catch (Throwable t) {
+                org.slf4j.LoggerFactory.getLogger("lock-hud-jade").warn("[LockHUD] Failed to decode Jade furnace tag: {}", rawFurnaceTag, t);
+            } finally {
+                rawBuf.release();
+            }
+        } else if (rawFurnaceTag != null) {
+            org.slf4j.LoggerFactory.getLogger("lock-hud-jade").info("[LockHUD] Unexpected minecraft:furnace tag type {}: {}", rawFurnaceTag.getClass().getSimpleName(), rawFurnaceTag);
+        }
+
+        // 1b. Decode Jade's BrewingStandProvider ("minecraft:brewing_stand" -> CompoundTag OR ByteArrayTag)
+        net.minecraft.nbt.Tag rawBrewingTag = tag.get("minecraft:brewing_stand");
+        if (rawBrewingTag instanceof net.minecraft.nbt.CompoundTag bTag) {
+            int remainingTime = bTag.getIntOr("time", bTag.getIntOr("BrewTime", 0));
+            if (remainingTime > 0 && remainingTime <= 400) {
+                JADE_BREWING_PROGRESS.put(posKey, new BrewingProgressData(remainingTime, System.currentTimeMillis()));
+            } else {
+                JADE_BREWING_PROGRESS.remove(posKey);
+            }
+            var invOpt = bTag.getList("inventory");
+            if (invOpt.isPresent() && parsedSlots == null) {
+                parsedSlots = new ArrayList<>(Math.max(5, defaultSize));
+                for (int i = 0; i < invOpt.get().size(); i++) {
+                    var itemCompOpt = invOpt.get().getCompound(i);
+                    ItemStack decoded = itemCompOpt.map(compoundTag -> ItemStack.OPTIONAL_CODEC.parse(ops, compoundTag).result().orElse(ItemStack.EMPTY)).orElse(ItemStack.EMPTY);
+                    parsedSlots.add(decoded);
+                }
+            }
+        } else if (rawBrewingTag instanceof net.minecraft.nbt.ByteArrayTag brewBytes && brewBytes.getAsByteArray().length > 0) {
+            io.netty.buffer.ByteBuf rawBuf = io.netty.buffer.Unpooled.wrappedBuffer(brewBytes.getAsByteArray());
+            try {
+                net.minecraft.network.RegistryFriendlyByteBuf regBuf =
+                        new net.minecraft.network.RegistryFriendlyByteBuf(rawBuf, level.registryAccess());
+                int remainingTime = net.minecraft.network.codec.ByteBufCodecs.VAR_INT.decode(regBuf);
+                net.minecraft.network.codec.ByteBufCodecs.VAR_INT.decode(regBuf); // fuel
+                if (remainingTime > 0 && remainingTime <= 400) {
+                    JADE_BREWING_PROGRESS.put(posKey, new BrewingProgressData(remainingTime, System.currentTimeMillis()));
+                } else {
+                    JADE_BREWING_PROGRESS.remove(posKey);
+                }
+                if (parsedSlots == null && regBuf.isReadable()) {
+                    List<ItemStack> inv = ItemStack.OPTIONAL_LIST_STREAM_CODEC.decode(regBuf);
+                    parsedSlots = new ArrayList<>(Math.max(5, defaultSize));
+                    parsedSlots.addAll(inv);
+                    while (parsedSlots.size() < defaultSize) {
+                        parsedSlots.add(ItemStack.EMPTY);
+                    }
+                }
+            } catch (Throwable ignored) {
+            } finally {
+                rawBuf.release();
+            }
+        }
+
+        // 2. Decode Jade's ItemStorageProvider ("jade:item_storage" -> CompoundTag OR ByteArrayTag)
+        if (parsedSlots == null) {
+            net.minecraft.nbt.Tag rawStorageTag = tag.get("jade:item_storage");
+            if (rawStorageTag instanceof net.minecraft.nbt.CompoundTag sTag) {
+                var groupsOpt = sTag.getList("value");
+                if (groupsOpt.isPresent()) {
+                    parsedSlots = new ArrayList<>(defaultSize);
+                    for (int g = 0; g < groupsOpt.get().size(); g++) {
+                        var groupCompOpt = groupsOpt.get().getCompound(g);
+                        if (groupCompOpt.isEmpty()) continue;
+                        var viewsOpt = groupCompOpt.get().getList("views");
+                        if (viewsOpt.isEmpty()) continue;
+                        for (int v = 0; v < viewsOpt.get().size(); v++) {
+                            var itemCompOpt = viewsOpt.get().getCompound(v);
+                            if (itemCompOpt.isEmpty()) continue;
+                            ItemStack decoded = ItemStack.OPTIONAL_CODEC.parse(ops, itemCompOpt.get()).result().orElse(ItemStack.EMPTY);
+                            if (!decoded.isEmpty()) {
+                                var customData = decoded.get(net.minecraft.core.component.DataComponents.CUSTOM_DATA);
+                                if (customData != null) {
+                                    int jadeCount = customData.copyTag().getIntOr("__JadeCount", 0);
+                                    if (jadeCount > 0) {
+                                        decoded.setCount(jadeCount);
+                                        decoded.remove(net.minecraft.core.component.DataComponents.CUSTOM_DATA);
+                                    }
+                                }
+                                parsedSlots.add(decoded);
+                            }
+                        }
+                    }
+                }
+            } else if (rawStorageTag instanceof net.minecraft.nbt.ByteArrayTag storageBytes && storageBytes.getAsByteArray().length > 0) {
+                io.netty.buffer.ByteBuf rawBuf = io.netty.buffer.Unpooled.wrappedBuffer(storageBytes.getAsByteArray());
+                try {
+                    net.minecraft.network.RegistryFriendlyByteBuf regBuf =
+                            new net.minecraft.network.RegistryFriendlyByteBuf(rawBuf, level.registryAccess());
+                    Identifier.STREAM_CODEC.decode(regBuf); // key
+                    int groupCount = net.minecraft.network.codec.ByteBufCodecs.VAR_INT.decode(regBuf);
+                    parsedSlots = new ArrayList<>(defaultSize);
+                    for (int g = 0; g < groupCount; g++) {
+                        int viewCount = net.minecraft.network.codec.ByteBufCodecs.VAR_INT.decode(regBuf);
+                        for (int v = 0; v < viewCount; v++) {
+                            ItemStack decoded = ItemStack.OPTIONAL_STREAM_CODEC.decode(regBuf);
+                            if (!decoded.isEmpty()) {
+                                var customData = decoded.get(net.minecraft.core.component.DataComponents.CUSTOM_DATA);
+                                if (customData != null) {
+                                    int jadeCount = customData.copyTag().getIntOr("__JadeCount", 0);
+                                    if (jadeCount > 0) {
+                                        decoded.setCount(jadeCount);
+                                        decoded.remove(net.minecraft.core.component.DataComponents.CUSTOM_DATA);
+                                    }
+                                }
+                                parsedSlots.add(decoded);
+                            }
+                        }
+                        boolean hasExtraData = regBuf.readBoolean();
+                        if (hasExtraData) {
+                            net.minecraft.network.codec.ByteBufCodecs.COMPOUND_TAG.decode(regBuf);
+                        }
+                    }
+                } catch (Throwable t) {
+                    org.slf4j.LoggerFactory.getLogger("lock-hud-jade").warn("[LockHUD] Failed to decode Jade item_storage bytes", t);
+                } finally {
+                    rawBuf.release();
+                }
+            }
+        }
+
+        // 3. Fallback: check standard "Items" list if present
+        if (parsedSlots == null && tag.getList("Items").isPresent()) {
+            var itemsList = tag.getList("Items").get();
+            parsedSlots = new ArrayList<>(defaultSize);
+            for (int i = 0; i < defaultSize; i++) parsedSlots.add(ItemStack.EMPTY);
+            for (int i = 0; i < itemsList.size(); i++) {
+                var itemCompOpt = itemsList.getCompound(i);
+                if (itemCompOpt.isEmpty()) continue;
+                var itemComp = itemCompOpt.get();
+                int slot = itemComp.getByteOr("Slot", (byte) i);
+                if (slot < 0) slot = i;
+                while (parsedSlots.size() <= slot) {
+                    parsedSlots.add(ItemStack.EMPTY);
+                }
+                ItemStack decoded = ItemStack.OPTIONAL_CODEC.parse(ops, itemComp).result().orElse(ItemStack.EMPTY);
+                parsedSlots.set(slot, decoded);
+            }
+        }
+
+        if (parsedSlots != null) {
+            BlockState stateAtPos = level.getBlockState(pos);
+            if (parsedSlots.size() >= 54
+                    && stateAtPos.getBlock() instanceof ChestBlock
+                    && stateAtPos.hasProperty(ChestBlock.TYPE)
+                    && stateAtPos.getValue(ChestBlock.TYPE) != net.minecraft.world.level.block.state.properties.ChestType.SINGLE) {
+                BlockPos neighborPos = pos.relative(ChestBlock.getConnectedDirection(stateAtPos));
+                String neighborKey = level.dimension().identifier() + "|" + neighborPos.asLong();
+                List<ItemStack> firstHalf = new ArrayList<>(parsedSlots.subList(0, 27));
+                List<ItemStack> secondHalf = new ArrayList<>(parsedSlots.subList(27, 54));
+                boolean changed = false;
+                if (stackListsDiffer(OPENED_CONTAINER_CACHE.get(posKey), firstHalf)) {
+                    OPENED_CONTAINER_CACHE.put(posKey, firstHalf);
+                    changed = true;
+                }
+                if (stackListsDiffer(OPENED_CONTAINER_CACHE.get(neighborKey), secondHalf)) {
+                    OPENED_CONTAINER_CACHE.put(neighborKey, secondHalf);
+                    changed = true;
+                }
+                if (changed) {
+                    markContainerCacheDirty();
+                }
+            } else if (stackListsDiffer(OPENED_CONTAINER_CACHE.get(posKey), parsedSlots)) {
+                OPENED_CONTAINER_CACHE.put(posKey, parsedSlots);
+                markContainerCacheDirty();
+            }
+
+            if (be instanceof net.minecraft.world.level.block.entity.ChiseledBookShelfBlockEntity shelfBe) {
+                for (int i = 0; i < 6 && i < parsedSlots.size(); i++) {
+                    shelfBe.setItem(i, parsedSlots.get(i));
+                }
+            } else if (be instanceof net.minecraft.world.level.block.entity.LecternBlockEntity lecternBe && !parsedSlots.isEmpty()) {
+                lecternBe.setBook(parsedSlots.getFirst());
+            } else if (be instanceof net.minecraft.world.level.block.entity.ShelfBlockEntity shelfBlockBe) {
+                for (int i = 0; i < 3 && i < parsedSlots.size(); i++) {
+                    shelfBlockBe.setItem(i, parsedSlots.get(i));
+                }
+            }
+        } else if (tag.contains("jade:item_storage") && !tag.getBooleanOr("Loot", false)) {
+            if (!OPENED_CONTAINER_CACHE.containsKey(posKey)) {
+                OPENED_CONTAINER_CACHE.put(posKey, List.of());
+                markContainerCacheDirty();
+            }
+        }
     }
 
     public static void render(GuiGraphicsExtractor graphics) {
@@ -674,12 +706,82 @@ public class TargetInfoHud {
         }
     }
 
+    private static boolean isUnopenedLootContainer(ClientLevel level, BlockPos pos, net.minecraft.world.level.block.entity.BlockEntity be) {
+        if (be instanceof net.minecraft.world.level.block.entity.RandomizableContainerBlockEntity lootBe && lootBe.getLootTable() != null) {
+            return true;
+        }
+        // In singleplayer, if lootBe.getLootTable() is null, we already know it's genuinely empty
+        if (Minecraft.getInstance().getSingleplayerServer() != null) {
+            return false;
+        }
+        // On multiplayer, if we have never opened or placed this loot-capable container, treat it as unopened loot
+        if (!(be instanceof net.minecraft.world.level.block.entity.RandomizableContainerBlockEntity)) {
+            return false;
+        }
+        if (JadeCompat.isAwaitingInitialData(pos)) {
+            return false;
+        }
+        ensureContainerCacheLoaded(Minecraft.getInstance());
+        String key = level.dimension().identifier() + "|" + pos.asLong();
+        if (OPENED_CONTAINER_CACHE.containsKey(key) || PLACED_CONTAINER_BLOCKS.contains(key)) {
+            return false;
+        }
+        BlockState state = level.getBlockState(pos);
+        if (state.getBlock() instanceof ChestBlock
+                && state.hasProperty(ChestBlock.TYPE)
+                && state.getValue(ChestBlock.TYPE) != net.minecraft.world.level.block.state.properties.ChestType.SINGLE) {
+            String neighborKey = level.dimension().identifier() + "|" + pos.relative(ChestBlock.getConnectedDirection(state)).asLong();
+            return !OPENED_CONTAINER_CACHE.containsKey(neighborKey) && !PLACED_CONTAINER_BLOCKS.contains(neighborKey);
+        }
+        return true;
+    }
+
+    private static void resetState() {
+        HudLayoutManager.resetModule(HudLayoutManager.Module.TARGET_INFO);
+        lastTrackedEntityId = -1;
+        lastTrackedHostility = -1;
+        aggroTransitionUntilMs = 0L;
+        aggroShouldShake = false;
+        smoothedPanelW = 0.0f;
+        smoothedPanelH = 0.0f;
+        smoothedPanelY = Float.NaN;
+        lastFrameDt = 0.016f;
+        lastFrameMs = 0L;
+    }
+
+    private static net.minecraft.client.Camera resolveMainCamera(Minecraft mc) {
+        try {
+            if (!mainCameraFieldChecked) {
+                mainCameraFieldChecked = true;
+                for (java.lang.reflect.Field f : mc.gameRenderer.getClass().getDeclaredFields()) {
+                    if (net.minecraft.client.Camera.class.isAssignableFrom(f.getType())) {
+                        f.setAccessible(true);
+                        mainCameraField = f;
+                        break;
+                    }
+                }
+            }
+            if (mainCameraField != null) {
+                return (net.minecraft.client.Camera) mainCameraField.get(mc.gameRenderer);
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
     private static HitResult resolveLookTarget(Minecraft mc, LocalPlayer player) {
+        Entity cameraEntity = mc.getCameraEntity() != null ? mc.getCameraEntity() : player;
+        net.minecraft.client.Camera mainCamera = resolveMainCamera(mc);
+        boolean useDetachedCamera = mainCamera != null && mainCamera.isInitialized() && mainCamera.isDetached();
+
         double blockReach = player.blockInteractionRange();
         double entityReach = Math.max(16.0, player.entityInteractionRange());
+        boolean showLiquids = HudConfig.INSTANCE.targetShowLiquids;
 
-        Vec3 eyePos = player.getEyePosition(1.0f);
-        Vec3 lookVec = player.getViewVector(1.0f);
+        Vec3 eyePos = useDetachedCamera ? mainCamera.position() : cameraEntity.getEyePosition(1.0f);
+        Vec3 lookVec = useDetachedCamera
+                ? Vec3.directionFromRotation(mainCamera.xRot(), mainCamera.yRot())
+                : cameraEntity.getViewVector(1.0f);
 
         Vec3 entityEndPos = eyePos.add(lookVec.scale(entityReach));
 
@@ -690,33 +792,42 @@ public class TargetInfoHud {
                     eyePos,
                     entityEndPos,
                     net.minecraft.world.level.ClipContext.Block.COLLIDER,
-                    net.minecraft.world.level.ClipContext.Fluid.NONE,
-                    player
+                    showLiquids ? net.minecraft.world.level.ClipContext.Fluid.ANY : net.minecraft.world.level.ClipContext.Fluid.NONE,
+                    cameraEntity
             ));
             if (solidWallHit.getType() != HitResult.Type.MISS) {
                 maxEntityDistSq = eyePos.distanceToSqr(solidWallHit.getLocation());
             }
         }
 
-        AABB searchBox = player.getBoundingBox().expandTowards(lookVec.scale(entityReach)).inflate(1.0);
+        AABB searchBox = new AABB(eyePos, eyePos).expandTowards(lookVec.scale(entityReach)).inflate(1.0);
         EntityHitResult entityHit = ProjectileUtil.getEntityHitResult(
-                player,
+                cameraEntity,
                 eyePos,
                 entityEndPos,
                 searchBox,
-                e -> !e.isSpectator() && e.isPickable(),
+                e -> !e.isSpectator() && e.isPickable() && (useDetachedCamera || e != cameraEntity),
                 maxEntityDistSq
         );
         if (entityHit != null) {
             return entityHit;
         }
 
-        if (mc.hitResult != null && mc.hitResult.getType() == HitResult.Type.BLOCK) {
+        if (!useDetachedCamera && !showLiquids && mc.hitResult != null && mc.hitResult.getType() == HitResult.Type.BLOCK && cameraEntity == player) {
             return mc.hitResult;
         }
-        HitResult closeBlockHit = player.pick(blockReach, 1.0f, false);
-        if (closeBlockHit.getType() != HitResult.Type.MISS) {
-            return closeBlockHit;
+        if (level != null) {
+            Vec3 blockEndPos = eyePos.add(lookVec.scale(blockReach));
+            BlockHitResult closeBlockHit = level.clip(new net.minecraft.world.level.ClipContext(
+                    eyePos,
+                    blockEndPos,
+                    net.minecraft.world.level.ClipContext.Block.OUTLINE,
+                    showLiquids ? net.minecraft.world.level.ClipContext.Fluid.ANY : net.minecraft.world.level.ClipContext.Fluid.NONE,
+                    cameraEntity
+            ));
+            if (closeBlockHit.getType() != HitResult.Type.MISS) {
+                return closeBlockHit;
+            }
         }
         return null;
     }
@@ -749,8 +860,12 @@ public class TargetInfoHud {
             }
         }
 
+        JadeCompat.requestBlockIfNeeded(level, blockHit);
         Block block = state.getBlock();
         ItemStack iconStack = new ItemStack(block.asItem());
+        if (iconStack.isEmpty() && !state.getFluidState().isEmpty()) {
+            iconStack = new ItemStack(state.getFluidState().getType().getBucket());
+        }
         Identifier blockId = BuiltInRegistries.BLOCK.getKey(block);
         String blockName = (pistonHeadOverrideName != null)
                 ? pistonHeadOverrideName
@@ -881,7 +996,7 @@ public class TargetInfoHud {
         if (hasIcon) {
             int iconX = x + pad;
             int iconY = y + (panelH - 16) / 2;
-            graphics.item(iconStack, iconX, iconY);
+            drawScaledItem(graphics, iconStack, iconX, iconY, 1.0f);
             ItemStack badge = getBlockBadgeIcon(level, pos, state, blockId);
             if (!badge.isEmpty()) {
                 drawScaledItem(graphics, badge, iconX + 7, iconY + 7, 0.5625f);
@@ -1136,7 +1251,7 @@ public class TargetInfoHud {
             RenderUtils.drawChamferedBox(graphics, startX, startY, slotSize, slotSize, fillColor, edgeColor, edgeColor);
 
             if (hasActiveBook) {
-                graphics.item(activeStack, startX + 1, startY + 1);
+                drawScaledItem(graphics, activeStack, startX + 1, startY + 1, 1.0f);
             }
             return;
         }
@@ -1248,6 +1363,26 @@ public class TargetInfoHud {
                             int cookTotal = Math.max(1, data.get(3));
                             if (cookTime > 0) {
                                 return Mth.clamp((float) cookTime / (float) cookTotal, 0.0f, 1.0f);
+                            }
+                        }
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        }
+        return 0.0f;
+    }
+
+    private static float readBrewingProgress(net.minecraft.world.level.block.entity.BrewingStandBlockEntity brewing) {
+        for (Class<?> cls = brewing.getClass(); cls != null && cls != Object.class; cls = cls.getSuperclass()) {
+            for (java.lang.reflect.Field f : cls.getDeclaredFields()) {
+                if (net.minecraft.world.inventory.ContainerData.class.isAssignableFrom(f.getType())) {
+                    try {
+                        f.setAccessible(true);
+                        if (f.get(brewing) instanceof net.minecraft.world.inventory.ContainerData data && data.getCount() >= 1) {
+                            int remainingTicks = data.get(0);
+                            if (remainingTicks > 0 && remainingTicks <= 400) {
+                                return Mth.clamp((400.0f - remainingTicks) / 400.0f, 0.0f, 1.0f);
                             }
                         }
                     } catch (Throwable ignored) {
@@ -1512,6 +1647,21 @@ public class TargetInfoHud {
                 }
                 if (occupied == 0) yield null;
 
+                float brewPct = 0.0f;
+                if (hasLiveCookingProgressSupport()) {
+                    brewPct = readBrewingProgress(brewing);
+                    if (brewPct == 0.0f) {
+                        BrewingProgressData jadeBrew = JADE_BREWING_PROGRESS.get(level.dimension().identifier() + "|" + pos.asLong());
+                        if (jadeBrew != null && (System.currentTimeMillis() - jadeBrew.updatedAtMs()) < 2000L) {
+                            int elapsedTicks = (int) ((System.currentTimeMillis() - jadeBrew.updatedAtMs()) / 50L);
+                            int remaining = Math.max(0, jadeBrew.remainingTicks() - elapsedTicks);
+                            if (remaining > 0 && remaining <= 400) {
+                                brewPct = Mth.clamp((400.0f - remaining) / 400.0f, 0.0f, 1.0f);
+                            }
+                        }
+                    }
+                }
+
                 Component label = Component.literal(totalItems + " items (" + occupied + "/5)").withStyle(ChatFormatting.GRAY);
 
                 if (exactSmallGui) {
@@ -1519,13 +1669,13 @@ public class TargetInfoHud {
                     for (ItemStack s : slots) {
                         exact5.add(s.isEmpty() ? new ContentEntry(ItemStack.EMPTY, 0, 0) : new ContentEntry(s.copy(), s.getCount(), 1));
                     }
-                    yield new BlockContentsInfo(ContainerGuiLayout.BREWING_STAND, exact5, label, 0.0f, 0.0f);
+                    yield new BlockContentsInfo(ContainerGuiLayout.BREWING_STAND, exact5, label, 0.0f, brewPct);
                 }
                 var nonEmpty = new ArrayList<ItemStack>(5);
                 for (ItemStack s : slots) {
                     if (!s.isEmpty()) nonEmpty.add(s);
                 }
-                yield new BlockContentsInfo(ContainerGuiLayout.GENERIC, mergeItemStacks(nonEmpty, 5), label, 0.0f, 0.0f);
+                yield new BlockContentsInfo(ContainerGuiLayout.GENERIC, mergeItemStacks(nonEmpty, 5), label, 0.0f, brewPct);
             }
 
             // 8. Hopper (5 slots + Locked/Unlocked status even when empty)
@@ -1813,6 +1963,18 @@ public class TargetInfoHud {
                 drawMiniSlot(graphics, startX + 14, startY + 15, entries.getFirst());
                 drawMiniSlot(graphics, startX + 28, startY + 18, entries.size() != 1 ? entries.get(1) : null);
                 drawMiniSlot(graphics, startX + 42, startY + 15, entries.size() == 5 ? entries.get(2) : null);
+
+                if (hasLiveCookingProgressSupport()) {
+                    int barX = startX + 44;
+                    int barY = startY + 1;
+                    int barW = 3;
+                    int barH = 12;
+                    graphics.fill(barX, barY, barX + barW, barY + barH, 0x660F172A);
+                    if (info.progressPct() > 0.0f) {
+                        int fillH = Math.max(1, Math.round(barH * info.progressPct()));
+                        graphics.fill(barX, barY, barX + barW, barY + fillH, 0xFFFACC15);
+                    }
+                }
                 return;
             }
             case HOPPER -> {
@@ -1856,7 +2018,7 @@ public class TargetInfoHud {
             int slotSize = 18;
             RenderUtils.drawChamferedBox(graphics, startX, startY, slotSize, slotSize, 0x441E293B, 0x8864748B, 0x8864748B);
             ContentEntry entry = entries.getFirst();
-            graphics.item(entry.stack(), startX + 1, startY + 1);
+            drawScaledItem(graphics, entry.stack(), startX + 1, startY + 1, 1.0f);
             if (entry.occupiedStacks() != 1) {
                 drawTinyCornerNumber(graphics, startX + slotSize - 1, startY + 1, entry.occupiedStacks(), 0.75f);
             }
@@ -1960,52 +2122,6 @@ public class TargetInfoHud {
     }
 
     private record FurnaceProgressData(int cookTime, int cookTotal, long updatedAtMs) {
-    }
-
-    private static void drawTinyCornerNumber(GuiGraphicsExtractor graphics, int rightX, int topY, int value, float scale) {
-        graphics.pose().pushMatrix();
-        graphics.pose().translate((float) rightX, (float) topY);
-        graphics.pose().scale(scale, scale);
-        NumberRenderer.drawTinyNumberRightAligned(graphics, 0, 0, value, 0xFFFFFFFF);
-        graphics.pose().popMatrix();
-    }
-
-    private static ItemStack getBlockBadgeIcon(ClientLevel level, BlockPos pos, BlockState state, Identifier blockId) {
-        if (blockId.getPath().startsWith("waxed_")) {
-            return new ItemStack(Items.HONEYCOMB);
-        }
-        net.minecraft.world.level.block.entity.BlockEntity be = level.getBlockEntity(pos);
-        if (be instanceof net.minecraft.world.level.block.entity.SignBlockEntity signBe) {
-            if (signBe.isWaxed()) {
-                return new ItemStack(Items.HONEYCOMB);
-            }
-        }
-        if (state.hasProperty(BlockStateProperties.LEVEL_HONEY) && state.getValue(BlockStateProperties.LEVEL_HONEY) >= 5) {
-            return new ItemStack(Items.HONEY_BOTTLE);
-        }
-        if (!(state.getBlock() instanceof ObserverBlock)) {
-            if ((state.hasProperty(BlockStateProperties.LIT) && state.getValue(BlockStateProperties.LIT))
-                    || (state.hasProperty(BlockStateProperties.POWERED) && state.getValue(BlockStateProperties.POWERED))
-                    || (state.hasProperty(BlockStateProperties.TRIGGERED) && state.getValue(BlockStateProperties.TRIGGERED))
-                    || (state.hasProperty(BlockStateProperties.EXTENDED) && state.getValue(BlockStateProperties.EXTENDED))) {
-                return new ItemStack(Items.REDSTONE_TORCH);
-            }
-        }
-        return ItemStack.EMPTY;
-    }
-
-    private static net.minecraft.world.level.block.entity.BlockEntity resolveAuthoritativeBlockEntity(ClientLevel level, BlockPos pos) {
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.getSingleplayerServer() != null && level != null) {
-            var serverLevel = mc.getSingleplayerServer().getLevel(level.dimension());
-            if (serverLevel != null && serverLevel.isLoaded(pos)) {
-                net.minecraft.world.level.block.entity.BlockEntity serverBe = serverLevel.getChunkAt(pos).getBlockEntity(pos);
-                if (serverBe != null) {
-                    return serverBe;
-                }
-            }
-        }
-        return level != null ? level.getBlockEntity(pos) : null;
     }
 
     private static List<Component> getBlockStateDetails(ClientLevel level, BlockPos pos, BlockState state) {
@@ -2138,64 +2254,60 @@ public class TargetInfoHud {
             return List.of(Component.literal("Compost Level: " + state.getValue(BlockStateProperties.LEVEL_COMPOSTER) + "/8")
                     .withStyle(ChatFormatting.GRAY));
         }
+        if (!state.getFluidState().isEmpty()) {
+            var fluidState = state.getFluidState();
+            if (fluidState.isSource()) {
+                return List.of(Component.literal("Source").withStyle(ChatFormatting.AQUA));
+            }
+            return List.of(Component.literal("Flowing (Level " + fluidState.getAmount() + "/8)").withStyle(ChatFormatting.GRAY));
+        }
         return List.of();
     }
 
-    private static List<Component> getTrialSpawnerDetails(ClientLevel level, BlockPos pos, BlockState state) {
-        List<Component> lines = new ArrayList<>(2);
-        String key = level.dimension().identifier() + "|" + pos.asLong();
+    private static void drawTinyCornerNumber(GuiGraphicsExtractor graphics, int rightX, int topY, int value, float scale) {
+        graphics.pose().pushMatrix();
+        graphics.pose().translate((float) rightX, (float) topY);
+        graphics.pose().scale(scale, scale);
+        NumberRenderer.drawTinyNumberRightAligned(graphics, 0, 0, value, 0xFFFFFFFF);
+        graphics.pose().popMatrix();
+    }
 
-        boolean isOminous = state.hasProperty(net.minecraft.world.level.block.TrialSpawnerBlock.OMINOUS)
-                && state.getValue(net.minecraft.world.level.block.TrialSpawnerBlock.OMINOUS);
-        if (isOminous) {
-            lines.add(Component.literal("Ominous Trial").withStyle(ChatFormatting.DARK_AQUA));
+    private static ItemStack getBlockBadgeIcon(ClientLevel level, BlockPos pos, BlockState state, Identifier blockId) {
+        if (blockId.getPath().startsWith("waxed_")) {
+            return new ItemStack(Items.HONEYCOMB);
         }
-
-        String stateRaw = state.hasProperty(net.minecraft.world.level.block.TrialSpawnerBlock.STATE)
-                ? state.getValue(net.minecraft.world.level.block.TrialSpawnerBlock.STATE).getSerializedName()
-                : "inactive";
-
-        if (!"cooldown".equals(stateRaw)) {
-            TRIAL_SPAWNER_COOLDOWN_START_MS.remove(key);
-            ChatFormatting color = switch (stateRaw) {
-                case "active" -> ChatFormatting.RED;
-                case "waiting_for_players" -> ChatFormatting.YELLOW;
-                case "waiting_for_reward_ejection", "ejecting_reward" -> ChatFormatting.GREEN;
-                default -> ChatFormatting.GRAY;
-            };
-            lines.add(Component.literal("State: " + RenderUtils.toTitleCase(stateRaw)).withStyle(color));
-            return lines;
-        }
-
-        // Trial Spawner is in COOLDOWN (36,000 ticks = 30:00 default)
-        long remainingTicks = -1L;
-        net.minecraft.world.level.block.entity.BlockEntity authBe = resolveAuthoritativeBlockEntity(level, pos);
-        if (authBe instanceof net.minecraft.world.level.block.entity.TrialSpawnerBlockEntity spawnerBe) {
-            try {
-                var spawner = spawnerBe.getTrialSpawner();
-                var data = spawner.getStateData();
-                java.lang.reflect.Field f = data.getClass().getDeclaredField("cooldownEndsAt");
-                f.setAccessible(true);
-                long endsAt = f.getLong(data);
-                if (endsAt > level.getGameTime()) {
-                    remainingTicks = endsAt - level.getGameTime();
-                }
-            } catch (Throwable ignored) {
+        net.minecraft.world.level.block.entity.BlockEntity be = level.getBlockEntity(pos);
+        if (be instanceof net.minecraft.world.level.block.entity.SignBlockEntity signBe) {
+            if (signBe.isWaxed()) {
+                return new ItemStack(Items.HONEYCOMB);
             }
         }
-
-        if (remainingTicks > 0L) {
-            lines.add(Component.literal("Cooldown: " + formatEffectTicks((int) Math.min(Integer.MAX_VALUE, remainingTicks)))
-                    .withStyle(ChatFormatting.GOLD));
-        } else {
-            long now = System.currentTimeMillis();
-            long started = TRIAL_SPAWNER_COOLDOWN_START_MS.computeIfAbsent(key, _ -> now);
-            int elapsedTicks = (int) ((now - started) / 50L);
-            int estRemaining = Math.max(0, 36000 - elapsedTicks);
-            lines.add(Component.literal("Cooldown: ~" + formatEffectTicks(estRemaining))
-                    .withStyle(ChatFormatting.GOLD));
+        if (state.hasProperty(BlockStateProperties.LEVEL_HONEY) && state.getValue(BlockStateProperties.LEVEL_HONEY) >= 5) {
+            return new ItemStack(Items.HONEY_BOTTLE);
         }
-        return lines;
+        if (!(state.getBlock() instanceof ObserverBlock)) {
+            if ((state.hasProperty(BlockStateProperties.LIT) && state.getValue(BlockStateProperties.LIT))
+                    || (state.hasProperty(BlockStateProperties.POWERED) && state.getValue(BlockStateProperties.POWERED))
+                    || (state.hasProperty(BlockStateProperties.TRIGGERED) && state.getValue(BlockStateProperties.TRIGGERED))
+                    || (state.hasProperty(BlockStateProperties.EXTENDED) && state.getValue(BlockStateProperties.EXTENDED))) {
+                return new ItemStack(Items.REDSTONE_TORCH);
+            }
+        }
+        return ItemStack.EMPTY;
+    }
+
+    private static net.minecraft.world.level.block.entity.BlockEntity resolveAuthoritativeBlockEntity(ClientLevel level, BlockPos pos) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.getSingleplayerServer() != null && level != null) {
+            var serverLevel = mc.getSingleplayerServer().getLevel(level.dimension());
+            if (serverLevel != null && serverLevel.isLoaded(pos)) {
+                net.minecraft.world.level.block.entity.BlockEntity serverBe = serverLevel.getChunkAt(pos).getBlockEntity(pos);
+                if (serverBe != null) {
+                    return serverBe;
+                }
+            }
+        }
+        return level != null ? level.getBlockEntity(pos) : null;
     }
 
     // =========================================================================
@@ -2249,13 +2361,7 @@ public class TargetInfoHud {
             int panelH = morphHeight(targetH);
             currentRenderedHeight = panelH;
             int x = cfg.targetInfoAnchor.resolveX(graphics.guiWidth(), panelW, cfg.targetInfoOffsetX);
-            int y = HudLayoutManager.resolveStackedY(
-                    HudLayoutManager.Module.TARGET_INFO,
-                    cfg.targetInfoAnchor,
-                    graphics.guiHeight(),
-                    panelH,
-                    cfg.targetInfoOffsetY
-            );
+            int y = morphY(resolveTargetInfoY(cfg, graphics.guiHeight(), panelH));
             RenderUtils.drawCardBackground(graphics, x, y, panelW, panelH);
             for (int i = 0; i < lines.size(); i++) {
                 graphics.text(font, lines.get(i), x + pad, y + pad + i * 10, 0xFFFFFFFF, true);
@@ -2421,6 +2527,97 @@ public class TargetInfoHud {
         if (cfg.targetShowModName) {
             graphics.text(font, Component.literal(modName).withStyle(ChatFormatting.BLUE, ChatFormatting.ITALIC), rightColX, cursorY, 0xFF5599FF, true);
         }
+    }
+
+    private static List<Component> getTrialSpawnerDetails(ClientLevel level, BlockPos pos, BlockState state) {
+        List<Component> lines = new ArrayList<>(2);
+        String key = level.dimension().identifier() + "|" + pos.asLong();
+
+        boolean isOminous = state.hasProperty(net.minecraft.world.level.block.TrialSpawnerBlock.OMINOUS)
+                && state.getValue(net.minecraft.world.level.block.TrialSpawnerBlock.OMINOUS);
+        if (isOminous) {
+            lines.add(Component.literal("Ominous Trial").withStyle(ChatFormatting.DARK_AQUA));
+        }
+
+        String stateRaw = state.hasProperty(net.minecraft.world.level.block.TrialSpawnerBlock.STATE)
+                ? state.getValue(net.minecraft.world.level.block.TrialSpawnerBlock.STATE).getSerializedName()
+                : "inactive";
+
+        if (!"cooldown".equals(stateRaw)) {
+            TRIAL_SPAWNER_COOLDOWN_START_MS.remove(key);
+            ChatFormatting color = switch (stateRaw) {
+                case "active" -> ChatFormatting.RED;
+                case "waiting_for_players" -> ChatFormatting.YELLOW;
+                case "waiting_for_reward_ejection", "ejecting_reward" -> ChatFormatting.GREEN;
+                default -> ChatFormatting.GRAY;
+            };
+            lines.add(Component.literal("State: " + RenderUtils.toTitleCase(stateRaw)).withStyle(color));
+            return lines;
+        }
+
+        // Trial Spawner is in COOLDOWN (36,000 ticks = 30:00 default)
+        long remainingTicks = -1L;
+        net.minecraft.world.level.block.entity.BlockEntity authBe = resolveAuthoritativeBlockEntity(level, pos);
+        if (authBe instanceof net.minecraft.world.level.block.entity.TrialSpawnerBlockEntity spawnerBe) {
+            try {
+                var spawner = spawnerBe.getTrialSpawner();
+                var data = spawner.getStateData();
+                java.lang.reflect.Field f = data.getClass().getDeclaredField("cooldownEndsAt");
+                f.setAccessible(true);
+                long endsAt = f.getLong(data);
+                if (endsAt > level.getGameTime()) {
+                    remainingTicks = endsAt - level.getGameTime();
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+
+        if (remainingTicks > 0L) {
+            lines.add(Component.literal("Cooldown: " + formatEffectTicks((int) Math.min(Integer.MAX_VALUE, remainingTicks)))
+                    .withStyle(ChatFormatting.GOLD));
+        } else {
+            long now = System.currentTimeMillis();
+            long started = TRIAL_SPAWNER_COOLDOWN_START_MS.computeIfAbsent(key, _ -> now);
+            int elapsedTicks = (int) ((now - started) / 50L);
+            int estRemaining = Math.max(0, 36000 - elapsedTicks);
+            lines.add(Component.literal("Cooldown: ~" + formatEffectTicks(estRemaining))
+                    .withStyle(ChatFormatting.GOLD));
+        }
+        return lines;
+    }
+
+    private static int resolveTargetInfoY(HudConfig cfg, int screenHeight, int panelHeight) {
+        int baseY = HudLayoutManager.resolveStackedY(
+                HudLayoutManager.Module.TARGET_INFO,
+                cfg.targetInfoAnchor,
+                screenHeight,
+                panelHeight,
+                cfg.targetInfoOffsetY
+        );
+        if (cfg.targetInfoAnchor == ScreenAnchor.TOP_CENTER) {
+            Minecraft mc = Minecraft.getInstance();
+            net.minecraft.client.Camera mainCamera = resolveMainCamera(mc);
+            if (mainCamera != null && mainCamera.isInitialized() && mainCamera.isDetached()) {
+                return baseY;
+            }
+            int resolvedY = baseY;
+            if (activeBossBarBottomY > 0) {
+                resolvedY = Math.max(resolvedY, activeBossBarBottomY + 4);
+            }
+            Object tabOverlay = getPlayerTabOverlay(mc);
+            boolean tabShown = mc.options.keyPlayerList.isDown() || isTabOverlayVisible(tabOverlay);
+            if (tabShown && mc.getConnection() != null) {
+                int playerCount = Math.clamp(mc.getConnection().getListedOnlinePlayers().size(), 1, 80);
+                int rows = Math.min(20, playerCount);
+                int headerFooterH = measureTabHeaderFooterHeight(mc, tabOverlay);
+                int screenTabBottomY = 10 + rows * 9 + headerFooterH + 8;
+                float effectiveScale = 0.75f * Mth.clamp(cfg.targetInfoScale / 100.0f, 0.5f, 2.0f);
+                int scaledTabBottomY = Mth.ceil(screenTabBottomY / Math.max(0.1f, effectiveScale));
+                resolvedY = Math.max(resolvedY, scaledTabBottomY);
+            }
+            return resolvedY;
+        }
+        return baseY;
     }
 
     private static boolean isHeldItemMatchingTool(ItemStack held, BlockState state, String toolType) {
@@ -2723,34 +2920,24 @@ public class TargetInfoHud {
         return lines;
     }
 
-    private static int resolveTargetInfoY(HudConfig cfg, int screenHeight, int panelHeight) {
-        int baseY = HudLayoutManager.resolveStackedY(
-                HudLayoutManager.Module.TARGET_INFO,
-                cfg.targetInfoAnchor,
-                screenHeight,
-                panelHeight,
-                cfg.targetInfoOffsetY
-        );
-        if (cfg.targetInfoAnchor == ScreenAnchor.TOP_CENTER) {
-            int resolvedY = baseY;
-            if (activeBossBarBottomY > 0) {
-                resolvedY = Math.max(resolvedY, activeBossBarBottomY + 4);
+    // =========================================================================
+// SHARED TOOLTIP & BAR RENDER HELPERS
+// =========================================================================
+    private static int morphWidth(int targetW) {
+        long now = System.currentTimeMillis();
+        float dt = (lastFrameMs == 0L) ? 0.016f : Mth.clamp((now - lastFrameMs) / 1000.0f, 0.001f, 0.1f);
+        lastFrameMs = now;
+        lastFrameDt = dt;
+        if (smoothedPanelW <= 1.0f) {
+            smoothedPanelW = targetW;
+        } else {
+            float blend = 1.0f - (float) Math.exp(-22.0f * dt);
+            smoothedPanelW = Mth.lerp(blend, smoothedPanelW, (float) targetW);
+            if (Math.abs(targetW - smoothedPanelW) < 0.5f) {
+                smoothedPanelW = targetW;
             }
-            Minecraft mc = Minecraft.getInstance();
-            Object tabOverlay = getPlayerTabOverlay(mc);
-            boolean tabShown = mc.options.keyPlayerList.isDown() || isTabOverlayVisible(tabOverlay);
-            if (tabShown && mc.getConnection() != null) {
-                int playerCount = Math.clamp(mc.getConnection().getListedOnlinePlayers().size(), 1, 80);
-                int rows = Math.min(20, playerCount);
-                int headerFooterH = measureTabHeaderFooterHeight(mc, tabOverlay);
-                int screenTabBottomY = 10 + rows * 9 + headerFooterH + 8;
-                float effectiveScale = 0.75f * Mth.clamp(cfg.targetInfoScale / 100.0f, 0.5f, 2.0f);
-                int scaledTabBottomY = Mth.ceil(screenTabBottomY / Math.max(0.1f, effectiveScale));
-                resolvedY = Math.max(resolvedY, scaledTabBottomY);
-            }
-            return resolvedY;
         }
-        return baseY;
+        return Math.round(smoothedPanelW);
     }
     public static void renderEntityPortraitBox(GuiGraphicsExtractor graphics, int x, int y, int size, LivingEntity living) {
         renderEntityPortraitBox(graphics, x, y, size, living, null);
@@ -3183,35 +3370,42 @@ public class TargetInfoHud {
         int seconds = totalSeconds % 60;
         return String.format("%d:%02d", minutes, seconds);
     }
-    // =========================================================================
-// SHARED TOOLTIP & BAR RENDER HELPERS
-// =========================================================================
-    private static int morphWidth(int targetW) {
-        long now = System.currentTimeMillis();
-        float dt = (lastFrameMs == 0L) ? 0.016f : Mth.clamp((now - lastFrameMs) / 1000.0f, 0.001f, 0.1f);
-        lastFrameMs = now;
-        if (smoothedPanelW <= 1.0f) {
-            smoothedPanelW = targetW;
-        } else {
-            float blend = 1.0f - (float) Math.exp(-22.0f * dt);
-            smoothedPanelW = Mth.lerp(blend, smoothedPanelW, (float) targetW);
-            if (Math.abs(targetW - smoothedPanelW) < 0.5f) {
-                smoothedPanelW = targetW;
-            }
-        }
-        return Math.round(smoothedPanelW);
-    }
+
     private static int morphHeight(int targetH) {
         if (smoothedPanelH <= 1.0f) {
             smoothedPanelH = targetH;
         } else {
-            float blend = 0.30f;
+            float blend = 1.0f - (float) Math.exp(-22.0f * lastFrameDt);
             smoothedPanelH = Mth.lerp(blend, smoothedPanelH, (float) targetH);
             if (Math.abs(targetH - smoothedPanelH) < 0.5f) {
                 smoothedPanelH = targetH;
             }
         }
         return Math.round(smoothedPanelH);
+    }
+
+    private static int morphY(int targetY) {
+        if (Float.isNaN(smoothedPanelY)) {
+            smoothedPanelY = (float) targetY;
+        } else {
+            float blend = 1.0f - (float) Math.exp(-20.0f * lastFrameDt);
+            smoothedPanelY = Mth.lerp(blend, smoothedPanelY, (float) targetY);
+            if (Math.abs(targetY - smoothedPanelY) < 0.5f) {
+                smoothedPanelY = (float) targetY;
+            }
+        }
+        return Math.round(smoothedPanelY);
+    }
+
+    private static int[] prepareTargetCard(GuiGraphicsExtractor graphics, HudConfig cfg, int targetW, int targetH) {
+        int panelW = morphWidth(targetW);
+        int panelH = morphHeight(targetH);
+        float effectiveScale = 0.75f * Mth.clamp(cfg.targetInfoScale / 100.0f, 0.5f, 2.0f);
+        currentRenderedHeight = Math.round(panelH * effectiveScale);
+        int x = cfg.targetInfoAnchor.resolveX(graphics.guiWidth(), panelW, cfg.targetInfoOffsetX);
+        int y = morphY(resolveTargetInfoY(cfg, graphics.guiHeight(), panelH));
+        RenderUtils.drawCardBackground(graphics, x, y, panelW, panelH);
+        return new int[]{x, y, panelW, panelH};
     }
     public static int activeBossBarBottomY = 0;
     private enum ContainerGuiLayout {
@@ -3253,22 +3447,27 @@ public class TargetInfoHud {
         }
     }
 
-    private static int[] prepareTargetCard(GuiGraphicsExtractor graphics, HudConfig cfg, int targetW, int targetH) {
-        int panelW = morphWidth(targetW);
-        int panelH = morphHeight(targetH);
-        float effectiveScale = 0.75f * Mth.clamp(cfg.targetInfoScale / 100.0f, 0.5f, 2.0f);
-        currentRenderedHeight = Math.round(panelH * effectiveScale);
-        int x = cfg.targetInfoAnchor.resolveX(graphics.guiWidth(), panelW, cfg.targetInfoOffsetX);
-        int y = resolveTargetInfoY(cfg, graphics.guiHeight(), panelH);
-        RenderUtils.drawCardBackground(graphics, x, y, panelW, panelH);
-        return new int[]{x, y, panelW, panelH};
-    }
     private static void drawScaledItem(GuiGraphicsExtractor graphics, ItemStack stack, int x, int y, float scale) {
+        if (stack.isEmpty()) return;
+        org.joml.Matrix3x2f mat = graphics.pose();
+        float worldScaleX = mat.m00();
+        float worldScaleY = mat.m11();
+        int screenX = Math.round(mat.m20() + x * worldScaleX);
+        int screenY = Math.round(mat.m21() + y * worldScaleY);
+        float totalScaleX = worldScaleX * scale;
+        float totalScaleY = worldScaleY * scale;
+
         graphics.pose().pushMatrix();
-        graphics.pose().translate((float) x, (float) y);
-        graphics.pose().scale(scale, scale);
+        graphics.pose().identity();
+        graphics.pose().translate((float) screenX, (float) screenY);
+        if (Math.abs(totalScaleX - 1.0f) > 0.001f || Math.abs(totalScaleY - 1.0f) > 0.001f) {
+            graphics.pose().scale(totalScaleX, totalScaleY);
+        }
         graphics.item(stack, 0, 0);
         graphics.pose().popMatrix();
+    }
+
+    private record BrewingProgressData(int remainingTicks, long updatedAtMs) {
     }
 
     public static void drawChamferedBorder(GuiGraphicsExtractor graphics, int x, int y, int width, int height, int topLeftEdge, int bottomRightEdge) {

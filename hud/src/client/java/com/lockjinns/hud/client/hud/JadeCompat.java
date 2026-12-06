@@ -82,12 +82,23 @@ public final class JadeCompat {
     private static List<Integer> activeBlockProviderIds = List.of();
     private static @Nullable BlockPos lastRequestedPos = null;
     private static long lastRequestTimeMs = 0L;
+    private static final Set<Long> RECEIVED_POSITIONS = new HashSet<>();
+    private static final Map<Long, Long> NEARBY_SYNCED_AT_MS = new HashMap<>();
+    private static int nearbyScanCursor = 0;
+    private static long lastBackgroundSyncMs = 0L;
 
     private JadeCompat() {
     }
 
     public static boolean isServerConnected() {
         return serverConnected;
+    }
+
+    public static boolean isAwaitingInitialData(BlockPos pos) {
+        if (!serverConnected) return false;
+        return !RECEIVED_POSITIONS.contains(pos.asLong())
+                && Objects.equals(pos, lastRequestedPos)
+                && (System.currentTimeMillis() - lastRequestTimeMs) < 400L;
     }
 
     public static void registerPayloads() {
@@ -128,6 +139,8 @@ public final class JadeCompat {
                             pos = new BlockPos(tag.getIntOr("x", 0), tag.getIntOr("y", 0), tag.getIntOr("z", 0));
                         }
                         if (pos != null) {
+                            RECEIVED_POSITIONS.add(pos.asLong());
+                            NEARBY_SYNCED_AT_MS.put(pos.asLong(), System.currentTimeMillis());
                             TargetInfoHud.applyJadeServerBlockData(level, pos, tag);
                         }
                     })
@@ -155,6 +168,10 @@ public final class JadeCompat {
         activeBlockProviderIds = List.of();
         lastRequestedPos = null;
         lastRequestTimeMs = 0L;
+        RECEIVED_POSITIONS.clear();
+        NEARBY_SYNCED_AT_MS.clear();
+        nearbyScanCursor = 0;
+        lastBackgroundSyncMs = 0L;
     }
 
     public static void tick(Minecraft mc) {
@@ -187,9 +204,10 @@ public final class JadeCompat {
         if (camera == null) {
             return;
         }
-        HitResult hit = camera.pick(mc.player.blockInteractionRange(), 1.0f, false);
+        HitResult hit = camera.pick(mc.player.blockInteractionRange(), 1.0f, com.lockjinns.hud.client.config.HudConfig.INSTANCE.targetShowLiquids);
         if (hit.getType() != HitResult.Type.BLOCK || !(hit instanceof BlockHitResult blockHit)) {
             lastRequestedPos = null;
+            tickNearbyPreSync(mc);
             return;
         }
 
@@ -197,15 +215,69 @@ public final class JadeCompat {
         BlockEntity be = mc.level.getBlockEntity(pos);
         if (be == null) {
             lastRequestedPos = null;
+            tickNearbyPreSync(mc);
             return;
         }
 
+        requestBlockIfNeeded(mc.level, blockHit);
+    }
+
+    public static void requestBlockIfNeeded(ClientLevel level, BlockHitResult blockHit) {
+        if (NATIVE_JADE_LOADED || !serverConnected || activeBlockProviderIds.isEmpty() || !ClientPlayNetworking.canSend(RequestBlockPayload.TYPE)) {
+            return;
+        }
+        BlockPos pos = blockHit.getBlockPos();
+        BlockEntity be = level.getBlockEntity(pos);
+        if (be == null) {
+            lastRequestedPos = null;
+            return;
+        }
         long now = System.currentTimeMillis();
-        if (!Objects.equals(pos, lastRequestedPos) || (now - lastRequestTimeMs) >= 250L) {
+        boolean isNewBlock = !Objects.equals(pos, lastRequestedPos);
+        if (isNewBlock || (now - lastRequestTimeMs) >= 100L) {
             lastRequestedPos = pos;
             lastRequestTimeMs = now;
             BlockSyncData syncData = new BlockSyncData(true, blockHit, ItemStack.EMPTY, new CompoundTag());
             ClientPlayNetworking.send(new RequestBlockPayload(syncData, activeBlockProviderIds));
+        }
+    }
+
+    private static void tickNearbyPreSync(Minecraft mc) {
+        int radius = Math.clamp(com.lockjinns.hud.client.config.HudConfig.INSTANCE.targetPresyncRadius, 0, 10);
+        if (radius <= 0) return;
+        if (mc.player == null || mc.level == null) return;
+        long now = System.currentTimeMillis();
+        if (now - lastBackgroundSyncMs < 100L) return;
+
+        BlockPos center = mc.player.blockPosition();
+        int diameter = radius * 2 + 1;
+        int totalPositions = diameter * diameter * diameter;
+
+        for (int step = 0; step < 64; step++) {
+            int idx = Math.floorMod(nearbyScanCursor++, totalPositions);
+            int dx = (idx % diameter) - radius;
+            int dy = ((idx / diameter) % diameter) - radius;
+            int dz = (idx / (diameter * diameter)) - radius;
+            BlockPos candidate = center.offset(dx, dy, dz);
+
+            BlockEntity be = mc.level.getBlockEntity(candidate);
+            if (!(be instanceof net.minecraft.world.Container)) continue;
+
+            long packed = candidate.asLong();
+            Long prev = NEARBY_SYNCED_AT_MS.get(packed);
+            if (prev != null && (now - prev) < 10000L) continue;
+
+            NEARBY_SYNCED_AT_MS.put(packed, now);
+            lastBackgroundSyncMs = now;
+            BlockHitResult syntheticHit = new BlockHitResult(
+                    net.minecraft.world.phys.Vec3.atCenterOf(candidate),
+                    net.minecraft.core.Direction.UP,
+                    candidate,
+                    false
+            );
+            BlockSyncData syncData = new BlockSyncData(true, syntheticHit, ItemStack.EMPTY, new CompoundTag());
+            ClientPlayNetworking.send(new RequestBlockPayload(syncData, activeBlockProviderIds));
+            break;
         }
     }
 

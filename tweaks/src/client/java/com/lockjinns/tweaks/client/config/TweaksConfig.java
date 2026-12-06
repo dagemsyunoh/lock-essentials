@@ -41,6 +41,16 @@ public class TweaksConfig {
     public boolean boatItemView = true;
     public boolean boatView360 = true;
 
+    // ==========================================
+    // 4. Freecam
+    // ==========================================
+    public boolean freecamEnabled = true;
+    public int freecamSpeedPercent = 100;
+    public int freecamSprintMultiplierPercent = 200;
+    public boolean freecamScrollSpeed = true;
+    public boolean freecamHorizontalFlight = false;
+    public boolean freecamAllowInteraction = false;
+
     public static void load() {
         if (Files.exists(CONFIG_PATH)) {
             try {
@@ -63,6 +73,12 @@ public class TweaksConfig {
         INSTANCE.fullbrightGammaPercent = INSTANCE.fullbrightGammaPercent <= 0
                 ? 1000
                 : Mth.clamp(INSTANCE.fullbrightGammaPercent, 100, 1500);
+        INSTANCE.freecamSpeedPercent = INSTANCE.freecamSpeedPercent <= 0
+                ? 100
+                : Mth.clamp(INSTANCE.freecamSpeedPercent, 10, 500);
+        INSTANCE.freecamSprintMultiplierPercent = INSTANCE.freecamSprintMultiplierPercent <= 0
+                ? 200
+                : Mth.clamp(INSTANCE.freecamSprintMultiplierPercent, 100, 400);
         save();
     }
 

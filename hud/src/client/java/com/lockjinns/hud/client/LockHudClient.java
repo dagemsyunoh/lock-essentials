@@ -193,6 +193,15 @@ public class LockHudClient implements ClientModInitializer {
         return 0;
     }
 
+    public static void renderFreecamOverlays(GuiGraphicsExtractor graphics) {
+        HudConfig cfg = HudConfig.INSTANCE;
+        float targetScale = 0.75f * (Mth.clamp(cfg.targetInfoScale, 50, 200) / 100.0f);
+        float worldInfoScale = 0.80f * (Mth.clamp(cfg.infoPanelScale, 50, 200) / 100.0f);
+
+        renderScaledHud(graphics, cfg.targetInfoAnchor, targetScale, () -> TargetInfoHud.render(graphics));
+        renderScaledHud(graphics, cfg.infoPanelAnchor, worldInfoScale, () -> WorldInfoHud.render(graphics));
+    }
+
     @Override
     public void onInitializeClient() {
         HudConfig.load();
@@ -416,12 +425,7 @@ public class LockHudClient implements ClientModInitializer {
                 VanillaHudElements.HOTBAR,
                 Identifier.fromNamespaceAndPath("lock-hud", "modular_overlays"),
                 (graphics, _) -> {
-                    HudConfig cfg = HudConfig.INSTANCE;
-                    float targetScale = 0.75f * (Mth.clamp(cfg.targetInfoScale, 50, 200) / 100.0f);
-                    float worldInfoScale = 0.80f * (Mth.clamp(cfg.infoPanelScale, 50, 200) / 100.0f);
-
-                    renderScaledHud(graphics, cfg.targetInfoAnchor, targetScale, () -> TargetInfoHud.render(graphics));
-                    renderScaledHud(graphics, cfg.infoPanelAnchor, worldInfoScale, () -> WorldInfoHud.render(graphics));
+                    renderFreecamOverlays(graphics);
                     PaperdollHud.render(graphics);
                     EquipmentDurabilityHud.render(graphics);
                     EquipmentDurabilityHud.renderOffhandOverlay(graphics);

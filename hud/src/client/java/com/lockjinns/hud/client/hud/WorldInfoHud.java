@@ -6,6 +6,7 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
@@ -31,9 +32,10 @@ public class WorldInfoHud {
     private static final int LIGHT_GRAY = 0xFFDDDDDD;
     private static final int CLOCK_COLOR = 0xFFFFE484;
 
-    private static final ItemStack MAP_ITEM = new ItemStack(Items.MAP);
-    private static final ItemStack COMPASS_ITEM = new ItemStack(Items.COMPASS);
-    private static final ItemStack CLOCK_ITEM = new ItemStack(Items.CLOCK);
+    private static final Identifier MAP_TEXTURE = Identifier.withDefaultNamespace("textures/item/map.png");
+    private static final Identifier[] COMPASS_TEXTURES = buildIndexedItemTextures("compass", 32);
+    private static final Identifier[] CLOCK_TEXTURES = buildIndexedItemTextures("clock", 64);
+    private static java.lang.reflect.Field mainCameraField = null;
 
     // =========================================================
     // SHARED LAYOUT HEIGHT HELPER
@@ -58,6 +60,35 @@ public class WorldInfoHud {
     // =========================================================
     // MAIN RENDER
     // =========================================================
+    private static boolean mainCameraFieldChecked = false;
+
+    private static Identifier[] buildIndexedItemTextures(String baseName, int count) {
+        Identifier[] arr = new Identifier[count];
+        for (int i = 0; i < count; i++) {
+            arr[i] = Identifier.withDefaultNamespace(String.format("textures/item/%s_%02d.png", baseName, i));
+        }
+        return arr;
+    }
+
+    private static net.minecraft.client.Camera resolveMainCamera(Minecraft mc) {
+        try {
+            if (!mainCameraFieldChecked) {
+                mainCameraFieldChecked = true;
+                for (java.lang.reflect.Field f : mc.gameRenderer.getClass().getDeclaredFields()) {
+                    if (net.minecraft.client.Camera.class.isAssignableFrom(f.getType())) {
+                        f.setAccessible(true);
+                        mainCameraField = f;
+                        break;
+                    }
+                }
+            }
+            if (mainCameraField != null) {
+                return (net.minecraft.client.Camera) mainCameraField.get(mc.gameRenderer);
+            }
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
 
     public static void render(
             GuiGraphicsExtractor graphics
@@ -79,7 +110,9 @@ public class WorldInfoHud {
         }
 
         Font font = mc.font;
-        BlockPos pos = player.blockPosition();
+        net.minecraft.client.Camera mainCamera = resolveMainCamera(mc);
+        boolean useDetachedCamera = mainCamera != null && mainCamera.isInitialized() && mainCamera.isDetached();
+        BlockPos pos = useDetachedCamera ? mainCamera.blockPosition() : player.blockPosition();
 
         boolean canShowMapSection = !cfg.infoRequireItems || hasMatchingItem(player, WorldInfoHud::isMapItem);
         boolean canShowCompassSection = !cfg.infoRequireItems || hasMatchingItem(player, WorldInfoHud::isCompassItem);
@@ -106,7 +139,8 @@ public class WorldInfoHud {
 
         String directionText = null;
         if (canShowCompassSection && cfg.infoShowDirection) {
-            directionText = getCardinalDirection(player.getYRot(), cfg.infoFullDirectionName);
+            float yaw = useDetachedCamera ? mainCamera.yRot() : player.getYRot();
+            directionText = getCardinalDirection(yaw, cfg.infoFullDirectionName);
         }
 
         String timeText = null;
@@ -182,18 +216,43 @@ public class WorldInfoHud {
                 cfg.infoPanelOffsetY
         );
 
-        y = drawInfoRow(graphics, font, cfg, x, y, MAP_ITEM, locationText, WHITE);
-        y = drawInfoRow(graphics, font, cfg, x, y, COMPASS_ITEM, directionText, LIGHT_GRAY);
-        drawInfoRow(graphics, font, cfg, x, y, CLOCK_ITEM, timeText, CLOCK_COLOR);
+        float activeYaw = useDetachedCamera ? mainCamera.yRot() : player.getYRot();
+        Identifier compassTex = resolveCompassTexture(activeYaw);
+        Identifier clockTex = resolveClockTexture(level);
+
+        y = drawInfoRow(graphics, font, cfg, x, y, MAP_TEXTURE, locationText, WHITE);
+        y = drawInfoRow(graphics, font, cfg, x, y, compassTex, directionText, LIGHT_GRAY);
+        drawInfoRow(graphics, font, cfg, x, y, clockTex, timeText, CLOCK_COLOR);
     }
 
-    private static int drawInfoRow(GuiGraphicsExtractor graphics, Font font, HudConfig cfg, int x, int y, ItemStack icon, String text, int color) {
+    private static Identifier resolveCompassTexture(float yawDegrees) {
+        // Frame 16 points straight up (North); yaw = ±180° is North, 0° is South, 90° is West, -90° is East
+        double normalized = Mth.positiveModulo((180.0 - yawDegrees) / 360.0 + 0.5, 1.0);
+        int frame = Mth.clamp((int) Math.round(normalized * 32.0) & 31, 0, 31);
+        return COMPASS_TEXTURES[frame];
+    }
+
+    private static Identifier resolveClockTexture(ClientLevel level) {
+        double timeFraction;
+        if (level.dimension() == net.minecraft.world.level.Level.OVERWORLD) {
+            long dayTime = level.getDefaultClockTime();
+            timeFraction = Mth.positiveModulo((dayTime / 24000.0) - 0.25, 1.0);
+        } else {
+            // Spin erratically in Nether/End just like vanilla clock
+            double wobble = Math.sin(System.currentTimeMillis() / 220.0) * 0.4 + (System.currentTimeMillis() / 1500.0);
+            timeFraction = Mth.positiveModulo(wobble, 1.0);
+        }
+        int frame = Mth.clamp((int) Math.floor(timeFraction * 64.0) & 63, 0, 63);
+        return CLOCK_TEXTURES[frame];
+    }
+
+    private static int drawInfoRow(GuiGraphicsExtractor graphics, Font font, HudConfig cfg, int x, int y, Identifier iconTexture, String text, int color) {
         if (text == null) {
             return y;
         }
         int rowX = x;
         if (cfg.infoShowIcons) {
-            graphics.item(icon, rowX, y);
+            graphics.blit(RenderPipelines.GUI_TEXTURED, iconTexture, rowX, y, 0.0f, 0.0f, ICON_SIZE, ICON_SIZE, 16, 16);
             rowX += ICON_SIZE + ICON_TEXT_GAP;
         }
         graphics.text(font, text, rowX, y + 4, color, true);

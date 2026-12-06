@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class MouseHandlerZoomMixin {
     @Inject(method = "onScroll", at = @At("HEAD"), cancellable = true)
     private void locktweaks$onScrollWhileZooming(long handle, double xoffset, double yoffset, CallbackInfo ci) {
-        if (ZoomHandler.onMouseScroll(yoffset)) {
+        if (ZoomHandler.onMouseScroll(yoffset) || com.lockjinns.tweaks.client.handler.FreecamHandler.onMouseScroll(yoffset)) {
             ci.cancel();
         }
     }

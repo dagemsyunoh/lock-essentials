@@ -37,7 +37,8 @@ public class TweaksConfigScreen extends BaseConfigScreen {
                     LockTweaksClient.zoomKey,
                     LockTweaksClient.zoomOutKey,
                     LockTweaksClient.zoomInKey,
-                    LockTweaksClient.fullbrightKey
+                    LockTweaksClient.fullbrightKey,
+                    LockTweaksClient.freecamKey
             }) {
                 if (mapping != null) {
                     mapping.setKey(mapping.getDefaultKey());
@@ -56,7 +57,8 @@ public class TweaksConfigScreen extends BaseConfigScreen {
             String outKey = LockTweaksClient.zoomOutKey != null ? LockTweaksClient.zoomOutKey.saveString() : "";
             String inKey = LockTweaksClient.zoomInKey != null ? LockTweaksClient.zoomInKey.saveString() : "";
             String fbKey = LockTweaksClient.fullbrightKey != null ? LockTweaksClient.fullbrightKey.saveString() : "";
-            return zKey + "|" + outKey + "|" + inKey + "|" + fbKey + "\n" + SNAPSHOT_GSON.toJson(TweaksConfig.INSTANCE);
+            String fcKey = LockTweaksClient.freecamKey != null ? LockTweaksClient.freecamKey.saveString() : "";
+            return zKey + "|" + outKey + "|" + inKey + "|" + fbKey + "|" + fcKey + "\n" + SNAPSHOT_GSON.toJson(TweaksConfig.INSTANCE);
         }
 
         @Override
@@ -77,7 +79,8 @@ public class TweaksConfigScreen extends BaseConfigScreen {
                     LockTweaksClient.zoomKey,
                     LockTweaksClient.zoomOutKey,
                     LockTweaksClient.zoomInKey,
-                    LockTweaksClient.fullbrightKey
+                    LockTweaksClient.fullbrightKey,
+                    LockTweaksClient.freecamKey
             };
             boolean changed = false;
             for (int i = 0; i < mappings.length && i < keys.length; i++) {
@@ -219,6 +222,59 @@ public class TweaksConfigScreen extends BaseConfigScreen {
                 () -> DEFAULTS.boatView360
         ));
         outGroups.add(boats);
+
+        ConfigGroup freecam = new ConfigGroup("Freecam");
+        freecam.add(screen.toggle(
+                "Freecam",
+                "Press the Freecam key (default F4) to detach your camera and fly freely around the world",
+                () -> cfg.freecamEnabled,
+                v -> cfg.freecamEnabled = v,
+                () -> DEFAULTS.freecamEnabled
+        ));
+        freecam.add(screen.intSlider(
+                "Flight Speed",
+                "Base Freecam camera movement speed percentage",
+                10,
+                () -> 500,
+                "%",
+                () -> cfg.freecamSpeedPercent,
+                v -> cfg.freecamSpeedPercent = v,
+                () -> DEFAULTS.freecamSpeedPercent
+        ).dependsOn(() -> cfg.freecamEnabled));
+        freecam.add(screen.intSlider(
+                "Sprint Speed Multiplier",
+                "Speed multiplier while holding Sprint in Freecam",
+                100,
+                () -> 400,
+                "%",
+                () -> cfg.freecamSprintMultiplierPercent,
+                v -> cfg.freecamSprintMultiplierPercent = v,
+                () -> DEFAULTS.freecamSprintMultiplierPercent
+        ).dependsOn(() -> cfg.freecamEnabled));
+        freecam.add(screen.toggle(
+                "Scroll Wheel Speed Adjust",
+                "Use the mouse scroll wheel in Freecam to dynamically speed up or slow down flight",
+                () -> cfg.freecamScrollSpeed,
+                v -> cfg.freecamScrollSpeed = v,
+                () -> DEFAULTS.freecamScrollSpeed
+        ).dependsOn(() -> cfg.freecamEnabled));
+        freecam.add(screen.modeSwitch(
+                "Flight Mode",
+                "Fly in full 3D camera direction or stay level on the horizontal plane",
+                "Horizontal",
+                "3D",
+                () -> cfg.freecamHorizontalFlight,
+                v -> cfg.freecamHorizontalFlight = v,
+                () -> DEFAULTS.freecamHorizontalFlight
+        ).dependsOn(() -> cfg.freecamEnabled));
+        freecam.add(screen.toggle(
+                "Allow Interaction",
+                "Allows breaking blocks, attacking, and using items while in Freecam",
+                () -> cfg.freecamAllowInteraction,
+                v -> cfg.freecamAllowInteraction = v,
+                () -> DEFAULTS.freecamAllowInteraction
+        ).dependsOn(() -> cfg.freecamEnabled));
+        outGroups.add(freecam);
     }
 
     @Override

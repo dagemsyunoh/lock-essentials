@@ -3,6 +3,7 @@ package com.lockjinns.tweaks.client;
 import com.lockjinns.core.config.LockConfigRegistry;
 import com.lockjinns.tweaks.client.config.TweaksConfig;
 import com.lockjinns.tweaks.client.config.TweaksConfigScreen;
+import com.lockjinns.tweaks.client.handler.FreecamHandler;
 import com.lockjinns.tweaks.client.handler.ZoomHandler;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.api.ClientModInitializer;
@@ -20,6 +21,7 @@ public class LockTweaksClient implements ClientModInitializer {
     public static KeyMapping zoomOutKey;
     public static KeyMapping zoomInKey;
     public static KeyMapping fullbrightKey;
+    public static KeyMapping freecamKey;
 
     @Override
     public void onInitializeClient() {
@@ -74,8 +76,25 @@ public class LockTweaksClient implements ClientModInitializer {
                 fullbrightKey
         );
 
+        freecamKey = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.lock-tweaks.freecam",
+                InputConstants.Type.KEYBOARD,
+                InputConstants.KEY_F4,
+                TWEAKS_CATEGORY
+        ));
+        LockConfigRegistry.registerKeybind(
+                "Toggle Freecam Key",
+                "Toggle Freecam free-flight camera on or off",
+                freecamKey
+        );
+
+        net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents.DISCONNECT.register((_, client) ->
+                FreecamHandler.disable(client)
+        );
+
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             ZoomHandler.tick(client);
+            FreecamHandler.tick(client);
             if (fullbrightKey != null) {
                 while (fullbrightKey.consumeClick()) {
                     TweaksConfig.INSTANCE.fullbrightEnabled = !TweaksConfig.INSTANCE.fullbrightEnabled;

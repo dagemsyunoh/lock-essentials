@@ -55,22 +55,20 @@ All HUD elements support customizable scaling, screen anchors, X/Y offsets, and 
 * **Status Effects:** Active status effect cards featuring shrinking timer bars, `MM:SS` countdown text, or both.
 * **Target Block/Entity Information:** Comprehensive Jade-style block and entity inspection alongside customizable 3D
   entity portrait calibration:
-  * **Containers & Machines:** Exact GUI slot layouts for Furnaces, Smokers, Blast Furnaces (with live cooking progress
-    bars when in singleplayer or connected to a Jade-enabled server), Brewing Stands, Alloy Smelters (such as
-    BetterEnd's
-    End Stone Smelter), Hoppers (with locked state), Crafters (with disabled slots), Dispensers/Droppers, and
-    Campfires, plus **automatic GUI slot coordinate capture** for any custom modded machine, merged Large
-    Chest/container stacks with ellipsis overflow, Lectern pages, Jukeboxes, Decorated/Flower Pots, Wooden Shelves,
-    Chiseled Bookshelf slot grids (with individual slot hover and enchanted book names), and `"What could it be?"`
-    indicators for unopened loot-table containers.
-  * **Multiplayer Server Sync & Persistence:** Native **Jade** (`jade:request_block` / `jade:receive_data`) and
+  * **Containers & Machines:** Exact GUI slot layouts for Furnaces, Smokers, Blast Furnaces, and Brewing Stands (with
+    live cooking and brewing progress bars when available), modded Alloy Smelters, Hoppers (with locked state),
+    Crafters (with disabled slots), Dispensers/Droppers, and Campfires, plus **automatic GUI slot coordinate capture**
+    for any custom modded machine, merged Large Chest/container stacks with ellipsis overflow, Lectern pages,
+    Jukeboxes, Decorated/Flower Pots, Wooden Shelves, Chiseled Bookshelf slot grids (with individual slot hover and
+    enchanted book names), and `"What could it be?"` indicators for unopened loot-table containers.
+  * **Multiplayer Server Sync & Persistence:** Native **Jade** and
     **Bookshelf Inspector** server-protocol compatibility for live container, furnace, and bookshelf syncing without
-    requiring either client mod, backed by asynchronous per-server/per-world NBT caching (`lock-hud-containers/`) for
-    opened containers.
-  * **Technical & World Blocks:** Harvest tool and tier checks (`✔` / `✖`), crop/stem/wart/berry/cocoa/pitcher growth
-    percentages, Beehive bee counts and honey levels, Composter fill levels, Redstone power/delays/comparator modes,
-    merged Piston Heads, Mob Spawner entity types, Command Block stored commands, and Trial Spawner state, ominous
-    status, and cooldown timers.
+    requiring either client mod (with a configurable `0–10` block background pre-sync radius), backed by asynchronous
+    per-server/per-world NBT caching (`lock-hud-containers/`) for opened containers.
+  * **Technical & World Blocks:** Optional fluid inspection (`Show Liquids`) with source and flowing level readouts,
+    harvest tool and tier checks (`✔` / `✖`), crop/stem/wart/berry/cocoa/pitcher growth percentages, Beehive bee
+    counts and honey levels, Composter fill levels, Redstone power/delays/comparator modes, merged Piston Heads, Mob
+    Spawner entity types, Command Block stored commands, and Trial Spawner state, ominous status, and cooldown timers.
   * **Entities & Pets:** Live 3D entity portraits (with Golden Dandelion baby growth-pause badges), hostility-colored
     health bars or tiered hearts with absorption, armor values, active status effects, tamed pet `Owner: <Name>`
     resolution, Horse/Camel/Llama speed, jump height, and slot counts, Villager professions and tiers, animal love and
@@ -113,6 +111,9 @@ All HUD elements support customizable scaling, screen anchors, X/Y offsets, and 
   boats and rafts).
 * **Camera Zoom (`Z`):** Smoothly zooms your camera view with `x2`–`x16` presets, dynamic `X`/`C` and scroll-wheel
   magnification controls, smooth camera movement, and a configurable tiny-number HUD multiplier badge.
+* **Freecam (`F4`):** Detaches your camera into smooth 3D or horizontal-plane free flight with base/sprint speed
+  sliders, scroll-wheel speed adjustment, optional block/entity interaction lock, clean Spectator-style HUD (retaining
+  only the crosshair, actionbar messages, and `lock-hud` Target/World Info cards), and automatic exit on taking damage.
 * **Fullbright (`F8`):** Shader-level brightness boost for dark caves, night, and underwater with a configurable gamma
   slider (`100%–1500%`) and toggle hotkey.
 
@@ -121,9 +122,9 @@ All HUD elements support customizable scaling, screen anchors, X/Y offsets, and 
 ## Configuration & Controls
 
 * **Open Unified Settings:** Press the configured **Open Settings Key** in-game or via **Mod Menu**.
-* **Default Hotkeys:** `F6` (Light Level Overlay), `F7` (Redstone Overlay), `F8` (Toggle Fullbright), `Z` (Hold to
-  Zoom), `X` (Zoom Out), `C` (Zoom In), `J` (Cycle Slot Down), `K` (Cycle Slot Up), `Left Alt` (Whole Hotbar Modifier),
-  `N` (Toggle Armor / Elytra Quickswap).
+* **Default Hotkeys:** `F4` (Toggle Freecam), `F6` (Light Level Overlay), `F7` (Redstone Overlay), `F8` (Toggle
+  Fullbright), `Z` (Hold to Zoom), `X` (Zoom Out), `C` (Zoom In), `J` (Cycle Slot Down), `K` (Cycle Slot Up), `Left
+  Alt` (Whole Hotbar Modifier), `N` (Toggle Armor / Elytra Quickswap).
 * **Config Files (`.minecraft/config/Lock's Configs/`):** `lock-core.json`, `lock-hud.json`, `lock-hud-portraits.json`,
   `lock-hud-portrait-groups.json`, `lock-overlays.json`, `lock-tweaks.json`, and `lock-inventory.json`. *(Legacy
   `.json` files in `.minecraft/config/` are migrated automatically.)*

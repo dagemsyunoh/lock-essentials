@@ -5,7 +5,13 @@
   "client": [
     "BoatItemInteractionsMixin",
     "BoatView360Mixin",
+    "CameraFreecamMixin",
+    "FreecamInputFreezeMixin",
+    "FreecamInteractionMixin",
+    "FreecamPlayerControlMixin",
+    "GameRendererFreecamMixin",
     "GameRendererZoomMixin",
+    "GuiFreecamHudMixin",
     "LightmapFullbrightMixin",
     "MouseHandlerZoomMixin"
   ],
