@@ -186,7 +186,7 @@ public class InventoryConfigScreen extends BaseConfigScreen {
         ).dependsOn(() -> cfg.slotCyclerEnabled && cfg.slotCyclerShowHud));
         outGroups.add(cycler);
 
-        ConfigGroup previews = new ConfigGroup("Container Tooltip Previews");
+        ConfigGroup previews = new ConfigGroup("Tooltip Previews");
         previews.add(screen.toggle(
                 "Container Tooltip Previews",
                 "Show visual slot grids when hovering over Shulker Boxes or Bundles in inventories",
@@ -222,6 +222,34 @@ public class InventoryConfigScreen extends BaseConfigScreen {
                 v -> cfg.containerPreviewShowShulkerBar = v,
                 () -> DEFAULTS.containerPreviewShowShulkerBar
         ).dependsOn(() -> cfg.containerPreviewEnabled && (cfg.containerPreviewShulkerBox || cfg.containerPreviewBundle)));
+        previews.add(screen.toggle(
+                "Enhanced Item Tooltips",
+                "Displays visual food drumsticks, saturation overlays, absorption/heal/damage hearts, and clean item formatting in inventory tooltips",
+                () -> cfg.enhancedItemTooltipsEnabled,
+                v -> cfg.enhancedItemTooltipsEnabled = v,
+                () -> DEFAULTS.enhancedItemTooltipsEnabled
+        ));
+        previews.add(screen.toggle(
+                "Absorption 'When Applied' Text",
+                "Shows vanilla 'When Applied' text instead of golden absorption hearts",
+                () -> cfg.enhancedTooltipUseWhenAppliedForAbsorption,
+                v -> cfg.enhancedTooltipUseWhenAppliedForAbsorption = v,
+                () -> DEFAULTS.enhancedTooltipUseWhenAppliedForAbsorption
+        ).dependsOn(() -> cfg.enhancedItemTooltipsEnabled));
+        previews.add(screen.toggle(
+                "Hide Heart/Sec Rate",
+                "Hides regeneration, poison, and wither heart/sec rate icons",
+                () -> cfg.enhancedTooltipHideHeartRate,
+                v -> cfg.enhancedTooltipHideHeartRate = v,
+                () -> DEFAULTS.enhancedTooltipHideHeartRate
+        ).dependsOn(() -> cfg.enhancedItemTooltipsEnabled));
+        previews.add(screen.toggle(
+                "Hide Item Effects",
+                "Hides status effect lines from the inventory item tooltip",
+                () -> cfg.enhancedTooltipHideItemEffects,
+                v -> cfg.enhancedTooltipHideItemEffects = v,
+                () -> DEFAULTS.enhancedTooltipHideItemEffects
+        ).dependsOn(() -> cfg.enhancedItemTooltipsEnabled));
         outGroups.add(previews);
 
         String jumpKey = keyDisplayName(Minecraft.getInstance().options.keyJump, "Space");

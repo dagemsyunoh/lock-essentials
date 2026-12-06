@@ -1,12 +1,16 @@
 package com.lockjinns.hud.client.hud;
 
+import com.lockjinns.core.config.ScreenAnchor;
 import com.lockjinns.core.render.NumberRenderer;
 import com.lockjinns.hud.client.config.DurabilityDisplayMode;
 import com.lockjinns.hud.client.config.HudConfig;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.resources.Identifier;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.HumanoidArm;
@@ -16,14 +20,80 @@ import net.minecraft.world.item.CrossbowItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
 
 public class EquipmentDurabilityHud {
+    private static final Identifier OFFHAND_LEFT_SPRITE =
+            Identifier.withDefaultNamespace("hud/hotbar_offhand_left");
+    private static final boolean LOCK_INVENTORY_LOADED =
+            FabricLoader.getInstance().isModLoaded("lock-inventory");
+    private static boolean slotCyclerBridgeChecked = false;
+    private static Method getSideHudBoundsMethod = null;
+    private static Method getWholeHotbarExtraLiftMethod = null;
+
     private static int lastPanelHeight = (22 + 2) * 4 - 2;
 
     public static int getCurrentHeight() {
         return HudConfig.INSTANCE.durabilityEnabled ? lastPanelHeight : 0;
+    }
+
+    private static void ensureSlotCyclerBridge() {
+        if (!LOCK_INVENTORY_LOADED || slotCyclerBridgeChecked) return;
+        slotCyclerBridgeChecked = true;
+        try {
+            Class<?> cls = Class.forName("com.lockjinns.inventory.client.handler.SlotCyclerHandler");
+            getSideHudBoundsMethod = cls.getMethod("getSideHudBounds", int.class, int.class);
+            getWholeHotbarExtraLiftMethod = cls.getMethod("getMainHotbarLiftY");
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static float resolveWholeHotbarLiftFloat() {
+        ensureSlotCyclerBridge();
+        if (getWholeHotbarExtraLiftMethod != null) {
+            try {
+                float liftY = (float) getWholeHotbarExtraLiftMethod.invoke(null);
+                return Math.abs(liftY);
+            } catch (Throwable ignored) {
+            }
+        }
+        return 0.0f;
+    }
+
+    public static int resolveWholeHotbarLift() {
+        return Math.round(resolveWholeHotbarLiftFloat());
+    }
+
+    public static int getOffhandShiftPx() {
+        HudConfig cfg = HudConfig.INSTANCE;
+        if (!cfg.durabilityEnabled) return 0;
+        LocalPlayer player = Minecraft.getInstance().player;
+        if (player == null) return 0;
+        ItemStack offHand = player.getOffhandItem();
+        if (offHand.isEmpty()) return 0;
+        if (offHand.isDamageableItem() && cfg.durabilityDisplayMode != DurabilityDisplayMode.ICON_ONLY) {
+            return cfg.durabilityDisplayMode == DurabilityDisplayMode.PERCENTAGE ? 20 : 36;
+        }
+        if (offHand.is(Items.TOTEM_OF_UNDYING)) {
+            return 16;
+        }
+        if (isAmmoItem(offHand)) {
+            return 28;
+        }
+        return 0;
+    }
+
+    private static int[] resolveSlotCyclerBounds(int screenWidth, int screenHeight) {
+        ensureSlotCyclerBridge();
+        if (getSideHudBoundsMethod != null) {
+            try {
+                return (int[]) getSideHudBoundsMethod.invoke(null, screenWidth, screenHeight);
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
     }
 
     public static void render(GuiGraphicsExtractor graphics) {
@@ -40,6 +110,8 @@ public class EquipmentDurabilityHud {
             return;
         }
 
+        int[] cyclerBounds = resolveSlotCyclerBounds(graphics.guiWidth(), graphics.guiHeight());
+
         Font font = mc.font;
         List<HudEntry> entries = new ArrayList<>();
 
@@ -54,10 +126,10 @@ public class EquipmentDurabilityHud {
             entries.add(buildSlotEntry(extra.stack(), cfg));
         }
 
-        // 3. Main Hand (damageable item durability, totem count, OR held ammo <same>/<total>)
+        // 3. Main Hand (omitted when Slot Cycler side HUD is already displaying the on-hand item)
         ItemStack mainHand = player.getMainHandItem();
         ItemStack offHand = player.getOffhandItem();
-        if (!mainHand.isEmpty()) {
+        if (cyclerBounds == null && !mainHand.isEmpty()) {
             if (mainHand.isDamageableItem()) {
                 entries.add(buildSlotEntry(mainHand, cfg));
             } else if (mainHand.is(Items.TOTEM_OF_UNDYING)) {
@@ -85,6 +157,17 @@ public class EquipmentDurabilityHud {
 
         int slotSize = 22;
         int spacing = 2;
+
+        if (cfg.durabilityAnchor == ScreenAnchor.TOP_CENTER) {
+            renderHorizontalTopCenter(graphics, font, entries, cfg, slotSize, spacing);
+            return;
+        }
+
+        if (cfg.durabilityAnchor == ScreenAnchor.BOTTOM_CENTER) {
+            renderSplitBottomCenter(graphics, font, player, entries, cyclerBounds, cfg, slotSize, spacing);
+            return;
+        }
+
         int panelWidth = (cfg.durabilityDisplayMode == DurabilityDisplayMode.ICON_ONLY)
                 ? slotSize
                 : (cfg.durabilityDisplayMode != DurabilityDisplayMode.PERCENTAGE ? 68 : 52);
@@ -103,58 +186,218 @@ public class EquipmentDurabilityHud {
         boolean alignRight = cfg.durabilityAnchor.name().endsWith("RIGHT");
         int slotX = alignRight ? (startX + panelWidth - slotSize) : startX;
 
-        net.minecraft.resources.Identifier offhandLeftSprite =
-                net.minecraft.resources.Identifier.withDefaultNamespace("hud/hotbar_offhand_left");
+        renderVerticalColumn(graphics, font, entries, cfg, slotX, startY, slotSize, spacing, alignRight);
+    }
+
+    private static void renderHorizontalTopCenter(
+            GuiGraphicsExtractor graphics,
+            Font font,
+            List<HudEntry> entries,
+            HudConfig cfg,
+            int slotSize,
+            int spacing
+    ) {
+        if (entries.isEmpty()) {
+            lastPanelHeight = 0;
+            return;
+        }
+        boolean anyTextRow = false;
+        for (HudEntry entry : entries) {
+            if (!entry.icon.isEmpty() && shouldShowEntryValue(entry, cfg)) {
+                anyTextRow = true;
+                break;
+            }
+        }
+        int panelWidth = (slotSize + spacing) * entries.size() - spacing;
+        int panelHeight = slotSize + (anyTextRow ? 9 : 0);
+        lastPanelHeight = panelHeight;
+
+        int startX = ScreenAnchor.TOP_CENTER.resolveX(graphics.guiWidth(), panelWidth, cfg.durabilityOffsetX);
+        int startY = HudLayoutManager.resolveStackedY(
+                HudLayoutManager.Module.DURABILITY,
+                ScreenAnchor.TOP_CENTER,
+                graphics.guiHeight(),
+                panelHeight,
+                cfg.durabilityOffsetY
+        );
 
         for (int i = 0; i < entries.size(); i++) {
             HudEntry entry = entries.get(i);
-            int y = startY + i * (slotSize + spacing);
+            int slotX = startX + i * (slotSize + spacing);
+            drawSlotFrameAndIcon(graphics, font, entry, slotX, startY, slotSize);
 
-            // Render exact 22x22 vanilla offhand/hotbar slot box
-            graphics.enableScissor(slotX, y, slotX + slotSize, y + slotSize);
-            graphics.blitSprite(
-                    net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED,
-                    offhandLeftSprite,
-                    slotX,
-                    y - 1,
-                    29,
-                    24
-            );
-            graphics.disableScissor();
-
-            if (entry.icon.isEmpty()) continue;
-
-            if (entry.smallIconRow) {
-                graphics.pose().pushMatrix();
-                graphics.pose().translate((float) (slotX + 6), (float) (y + 6));
-                graphics.pose().scale(0.625f, 0.625f);
-                graphics.item(entry.icon, 0, 0);
-                graphics.pose().popMatrix();
-
-                int textX = alignRight
-                        ? (slotX - estimateTinyWidth(entry.value, entry.secondaryValue, entry.type) - 4)
-                        : (slotX + slotSize + 4);
-                drawTinyEntryValue(graphics, textX, y + 9, entry.value, entry.secondaryValue, entry.type, 0xFFFFFFFF);
-                continue;
+            if (!entry.icon.isEmpty() && shouldShowEntryValue(entry, cfg)) {
+                int estW = estimateTinyWidth(entry.value, entry.secondaryValue, entry.type);
+                int textX = slotX + (slotSize - estW) / 2;
+                int textY = startY + slotSize + 2;
+                int color = entry.smallIconRow ? 0xFFFFFFFF : entry.color;
+                drawTinyEntryValue(graphics, textX, textY, entry.value, entry.secondaryValue, entry.type, color);
             }
+        }
+    }
 
-            graphics.item(entry.icon, slotX + 3, y + 3);
-            if (entry.drawItemDecorations) {
-                graphics.itemDecorations(font, entry.icon, slotX + 3, y + 3);
-            }
+    private static void renderSplitBottomCenter(
+            GuiGraphicsExtractor graphics,
+            Font font,
+            LocalPlayer player,
+            List<HudEntry> entries,
+            int[] cyclerBounds,
+            HudConfig cfg,
+            int slotSize,
+            int spacing
+    ) {
+        // Split halves sit on the left & right wings of the hotbar without obstructing center HUD elements
+        lastPanelHeight = 0;
+        HudLayoutManager.resetModule(HudLayoutManager.Module.DURABILITY);
+        if (entries.isEmpty()) {
+            return;
+        }
 
-            boolean showValue = (cfg.durabilityDisplayMode != DurabilityDisplayMode.ICON_ONLY
-                    || entry.type == EntryType.AMMO_FRACTION
-                    || entry.type == EntryType.TOTEM_COUNT)
-                    && entry.type != EntryType.NONE;
-            if (showValue) {
-                int textX = alignRight
-                        ? (slotX - estimateTinyWidth(entry.value, entry.secondaryValue, entry.type) - 4)
-                        : (slotX + slotSize + 4);
-                drawTinyEntryValue(graphics, textX, y + 9, entry.value, entry.secondaryValue, entry.type, entry.color);
+        int screenWidth = graphics.guiWidth();
+        int screenHeight = graphics.guiHeight();
+        int centerX = screenWidth / 2;
+
+        // Helmet & Chestplate on left; Leggings & Boots on right; extra gears placed below whichever column is shorter
+        List<HudEntry> leftEntries = new ArrayList<>();
+        List<HudEntry> rightEntries = new ArrayList<>();
+        leftEntries.add(entries.get(0));
+        leftEntries.add(entries.get(1));
+        rightEntries.add(entries.get(2));
+        rightEntries.add(entries.get(3));
+
+        for (int i = 4; i < entries.size(); i++) {
+            if (leftEntries.size() <= rightEntries.size()) {
+                leftEntries.add(entries.get(i));
+            } else {
+                rightEntries.add(entries.get(i));
             }
         }
 
+        // Pad the shorter column with an empty slot so both wings always match in height
+        HudEntry emptySlot = new HudEntry(ItemStack.EMPTY, 0, 0, EntryType.NONE, 0xFFFFFFFF, false, false);
+        while (leftEntries.size() < rightEntries.size()) {
+            leftEntries.add(emptySlot);
+        }
+        while (rightEntries.size() < leftEntries.size()) {
+            rightEntries.add(emptySlot);
+        }
+
+        boolean offhandOnLeft = (player.getMainArm() == HumanoidArm.RIGHT);
+        boolean horizontalCycler = cyclerBounds != null && (cyclerBounds[1] - cyclerBounds[0]) > 40;
+        int offhandShift = getOffhandShiftPx();
+
+        int wingGap = (cfg.durabilityDisplayMode == DurabilityDisplayMode.ICON_ONLY)
+                ? 4
+                : (cfg.durabilityDisplayMode != DurabilityDisplayMode.PERCENTAGE ? 44 : 28);
+
+        // 1. Left Wing (Helmet, Chestplate, + extra gear below; text on RIGHT of gear, clearing green XP text)
+        int leftSlotX;
+        int leftBottomY;
+        if (offhandOnLeft) {
+            leftSlotX = centerX - 91 - Math.max(22 + offhandShift, wingGap + slotSize) + cfg.durabilityOffsetX;
+            leftBottomY = screenHeight - 23 - 2 + cfg.durabilityOffsetY;
+        } else if (cyclerBounds != null) {
+            int inwardX = centerX - 91 - wingGap - slotSize;
+            leftSlotX = inwardX + cfg.durabilityOffsetX;
+            leftBottomY = (horizontalCycler ? (cyclerBounds[2] - 11) : (cyclerBounds[2] + 18)) + cfg.durabilityOffsetY;
+        } else {
+            leftSlotX = centerX - 91 - wingGap - slotSize + cfg.durabilityOffsetX;
+            leftBottomY = screenHeight - 2 + cfg.durabilityOffsetY;
+        }
+
+        // 2. Right Wing (Leggings, Boots, + extra gear below; text on LEFT of gear, clearing green XP text)
+        int rightSlotX;
+        int rightBottomY;
+        if (!offhandOnLeft) {
+            rightSlotX = centerX + 91 + Math.max(7 + offhandShift, wingGap) + cfg.durabilityOffsetX;
+            rightBottomY = screenHeight - 23 - 2 + cfg.durabilityOffsetY;
+        } else if (cyclerBounds != null) {
+            int inwardX = centerX + 91 + wingGap;
+            rightSlotX = inwardX + cfg.durabilityOffsetX;
+            rightBottomY = (horizontalCycler ? (cyclerBounds[2] - 11) : (cyclerBounds[2] + 18)) + cfg.durabilityOffsetY;
+        } else {
+            rightSlotX = centerX + 91 + wingGap + cfg.durabilityOffsetX;
+            rightBottomY = screenHeight - 2 + cfg.durabilityOffsetY;
+        }
+
+        // Align both columns to the exact same height and baseline, lifting smoothly only when Slot Cycler is not horizontal
+        int hotbarLift = horizontalCycler ? 0 : resolveWholeHotbarLift();
+        int sharedBottomY = Math.min(leftBottomY, rightBottomY) - hotbarLift;
+        int sharedHeight = (slotSize + spacing) * leftEntries.size() - spacing;
+        int sharedStartY = sharedBottomY - sharedHeight;
+
+        renderVerticalColumn(graphics, font, leftEntries, cfg, leftSlotX, sharedStartY, slotSize, spacing, false);
+        renderVerticalColumn(graphics, font, rightEntries, cfg, rightSlotX, sharedStartY, slotSize, spacing, true);
+    }
+
+    private static boolean shouldShowEntryValue(HudEntry entry, HudConfig cfg) {
+        if (entry.smallIconRow) return true;
+        return (cfg.durabilityDisplayMode != DurabilityDisplayMode.ICON_ONLY
+                || entry.type == EntryType.AMMO_FRACTION
+                || entry.type == EntryType.TOTEM_COUNT)
+                && entry.type != EntryType.NONE;
+    }
+
+    private static void renderVerticalColumn(
+            GuiGraphicsExtractor graphics,
+            Font font,
+            List<HudEntry> entries,
+            HudConfig cfg,
+            int slotX,
+            int startY,
+            int slotSize,
+            int spacing,
+            boolean alignRight
+    ) {
+        for (int i = 0; i < entries.size(); i++) {
+            HudEntry entry = entries.get(i);
+            int y = startY + i * (slotSize + spacing);
+            drawSlotFrameAndIcon(graphics, font, entry, slotX, y, slotSize);
+
+            if (!entry.icon.isEmpty() && shouldShowEntryValue(entry, cfg)) {
+                int textX = alignRight
+                        ? (slotX - estimateTinyWidth(entry.value, entry.secondaryValue, entry.type) - 4)
+                        : (slotX + slotSize + 4);
+                int color = entry.smallIconRow ? 0xFFFFFFFF : entry.color;
+                drawTinyEntryValue(graphics, textX, y + 9, entry.value, entry.secondaryValue, entry.type, color);
+            }
+        }
+    }
+
+    private static void drawSlotFrameAndIcon(
+            GuiGraphicsExtractor graphics,
+            Font font,
+            HudEntry entry,
+            int slotX,
+            int y,
+            int slotSize
+    ) {
+        graphics.enableScissor(slotX, y, slotX + slotSize, y + slotSize);
+        graphics.blitSprite(
+                RenderPipelines.GUI_TEXTURED,
+                OFFHAND_LEFT_SPRITE,
+                slotX,
+                y - 1,
+                29,
+                24
+        );
+        graphics.disableScissor();
+
+        if (entry.icon.isEmpty()) return;
+
+        if (entry.smallIconRow) {
+            graphics.pose().pushMatrix();
+            graphics.pose().translate((float) (slotX + 6), (float) (y + 6));
+            graphics.pose().scale(0.625f, 0.625f);
+            graphics.item(entry.icon, 0, 0);
+            graphics.pose().popMatrix();
+            return;
+        }
+
+        graphics.item(entry.icon, slotX + 3, y + 3);
+        if (entry.drawItemDecorations) {
+            graphics.itemDecorations(font, entry.icon, slotX + 3, y + 3);
+        }
     }
 
     public static void renderOffhandOverlay(GuiGraphicsExtractor graphics) {
@@ -227,11 +470,11 @@ public class EquipmentDurabilityHud {
 
         int estW = estimateTinyWidth(value, secondaryValue, type);
         if (offhandOnLeft) {
-            int offhandLeftEdge = screenWidth / 2 - 91 - 29;
-            drawTinyEntryValue(graphics, offhandLeftEdge - estW - 4, tinyY, value, secondaryValue, type, color);
+            int hotbarLeft = screenWidth / 2 - 91;
+            drawTinyEntryValue(graphics, hotbarLeft - estW - 3, tinyY, value, secondaryValue, type, color);
         } else {
-            int offhandRightEdge = screenWidth / 2 + 91 + 29;
-            drawTinyEntryValue(graphics, offhandRightEdge + 4, tinyY, value, secondaryValue, type, color);
+            int hotbarRight = screenWidth / 2 + 91;
+            drawTinyEntryValue(graphics, hotbarRight + 3, tinyY, value, secondaryValue, type, color);
         }
     }
 

@@ -37,8 +37,9 @@ All HUD elements support customizable scaling, screen anchors, X/Y offsets, and 
 * **Bedrock Paperdoll:** Live 3D player model HUD widget with action-only visibility (sprinting, sneaking, swimming,
   gliding).
 * **Equipment & Durability:** Live gear tracker for equipped armor, extra equipment slots (Trinkets, Accessories,
-  Curios, and modded gear slots when damageable), held tools, totems, and ammo with right-anchor text alignment,
-  icon-only/percentage/current-max modes, and color-coded status.
+  Curios, and modded gear slots when damageable), held tools, totems, and ammo with horizontal `Top Center` alignment,
+  split-half `Bottom Center` placement above your offhand and Slot Cycler, icon-only/percentage/current-max modes, and
+  color-coded status.
 * **Experience & Locator Bar:** Persistent XP bar and level display (configurable between **Custom** tiny numbers and
   **Vanilla** font), locator waypoint icons with player heads, and freezing/burning hazard outlines.
 * **Health Points:** Tiered single-row health hearts with overflow multipliers, golden absorption overlays,
@@ -83,11 +84,13 @@ All HUD elements support customizable scaling, screen anchors, X/Y offsets, and 
   or stepping off a ledge) to automatically equip your highest-ranked **Elytra** (`Mending`, `Unbreaking`, remaining
   durability) and start gliding immediately, then automatically re-equip your highest-ranked **Chestplate** upon
   touching the ground or entering liquid (`N` toggles quickswapping on/off with an actionbar status indicator).
-* **Container Tooltip Previews:** Renders 9-column beveled container-tinted slot grids and color-coded capacity fill
-  bars inside inventory tooltips for Shulker Boxes, Bundles, Ender Chests (with asynchronous per-world/per-server disk
-  caching), and modded NBT containers, complete with color-coded `+` cursor insertion badges, full-range scroll-wheel
-  slot selection (including all 64 Bundle items and live selection sync with **Easy Shulker Boxes**), and floating
-  selected-item/nested-container popups.
+* **Tooltip Previews:** Enhanced inventory item tooltips displaying visual food drumsticks, saturation overlays,
+  absorption/heal/damage hearts, and clean item formatting across both hovered inventory items and scroll-selected
+  container popups, alongside 9-column beveled container-tinted slot grids and color-coded capacity fill bars for
+  Shulker Boxes, Bundles, Ender Chests (with asynchronous per-world/per-server disk caching), and modded NBT
+  containers, color-coded `+` cursor insertion badges, full-range scroll-wheel slot selection (including all 64
+  Bundle items and live selection sync with **Easy Shulker Boxes**), and compact floating selected-item/nested-container
+  popups.
 * **Slot Cycler (`J` / `K` / `Left Alt`):** Seamlessly rotates items between your inventory columns and hotbar with
   smooth cross-slot glide animations, single-slot or full-hotbar (`Left Alt`) cycling, an expandable 3-row whole-hotbar
   preview that lifts surrounding HUD bars, optional `Alt + Scroll` cycling, empty-slot skipping, and a compact Vertical

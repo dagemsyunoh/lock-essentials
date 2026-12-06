@@ -193,6 +193,53 @@ public final class SlotCyclerHandler {
         return true;
     }
 
+    private static boolean isSideHudHidden(Minecraft mc, LocalPlayer player, long now) {
+        InventoryConfig cfg = InventoryConfig.INSTANCE;
+        if (!cfg.slotCyclerEnabled || !cfg.slotCyclerShowHud) return true;
+        if (player == null || player.isSpectator()) return true;
+        if (cfg.slotCyclerHudOnlyWhenCycling) {
+            long elapsed = now - lastCycleMs;
+            if (lastCycleMs == 0L || elapsed > 2000L) {
+                return true;
+            }
+        }
+        int selectedCol = player.getInventory().getSelectedSlot();
+        if (selectedCol < 0 || selectedCol >= 9) return true;
+        boolean modifierHeld = mc.gui.screen() == null && isWholeHotbarModifierDown();
+        boolean effectiveSkipEmpty = cfg.slotCyclerSkipEmpty && !cfg.slotCyclerWholeHotbar && !modifierHeld;
+        if (effectiveSkipEmpty) {
+            List<ItemStack> ring = buildColumnRing(player.getInventory(), selectedCol, false, true);
+            return ring.size() <= 1;
+        }
+        return false;
+    }
+
+    /**
+     * Returns {@code int[]{leftX, rightX, topY}} of the active side Slot Cycler HUD, or {@code null} when hidden/disabled.
+     */
+    public static int[] getSideHudBounds(int screenWidth, int screenHeight) {
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc.player;
+        if (player == null || isSideHudHidden(mc, player, Util.getMillis())) {
+            return null;
+        }
+        int centerX = screenWidth / 2;
+        int baseY = screenHeight - 23;
+        boolean rightHanded = player.getMainArm() == HumanoidArm.RIGHT;
+        if (InventoryConfig.INSTANCE.slotCyclerHudHorizontal) {
+            int stepX = 20;
+            int startSlotX = rightHanded ? (centerX + 91) : (centerX - 91 - 29 - stepX * 2);
+            int width = 29 + stepX * 2;
+            return new int[]{startSlotX, startSlotX + width, baseY};
+        } else {
+            int stepY = 20;
+            int verticalPadX = 42;
+            int topSlotY = baseY - stepY * 2;
+            int slotX = rightHanded ? (centerX + 91 + verticalPadX) : (centerX - 91 - 29 - verticalPadX);
+            return new int[]{slotX, slotX + 29, topSlotY};
+        }
+    }
+
     public static void renderHud(GuiGraphicsExtractor graphics) {
         InventoryConfig cfg = InventoryConfig.INSTANCE;
         if (!cfg.slotCyclerEnabled) return;
@@ -285,14 +332,8 @@ public final class SlotCyclerHandler {
         }
 
         // 2. Render compact 3-slot side cycler HUD when enabled
-        if (!cfg.slotCyclerShowHud) return;
-
-        if (cfg.slotCyclerHudOnlyWhenCycling) {
-            long elapsed = now - lastCycleMs;
-            if (lastCycleMs == 0L || elapsed > 2000L) {
-                return;
-            }
-        }
+        int[] bounds = getSideHudBounds(graphics.guiWidth(), graphics.guiHeight());
+        if (bounds == null) return;
 
         if (selectedCol < 0 || selectedCol >= 9) return;
 
@@ -321,7 +362,6 @@ public final class SlotCyclerHandler {
             incomingBottomStack = ring.size() >= 3 ? ring.get(2) : ItemStack.EMPTY;
         }
 
-        int centerX = graphics.guiWidth() / 2;
         int baseY = graphics.guiHeight() - 23;
 
         boolean rightHanded = player.getMainArm() == HumanoidArm.RIGHT;
@@ -329,7 +369,7 @@ public final class SlotCyclerHandler {
 
         if (cfg.slotCyclerHudHorizontal) {
             int stepX = 20;
-            int startSlotX = rightHanded ? (centerX + 91) : (centerX - 91 - 29 - stepX * 2);
+            int startSlotX = bounds[0];
             int itemOffsetX = rightHanded ? 10 : 3;
 
             int x1 = startSlotX + stepX;
@@ -368,12 +408,12 @@ public final class SlotCyclerHandler {
             drawOffhandBoxBorderOnly(graphics, frameSprite, x2, baseY, rightHanded);
             drawOffhandBoxBorderOnly(graphics, frameSprite, x1, baseY, rightHanded);
             graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HOTBAR_SELECTION_SPRITE, x1 + itemOffsetX - 4, baseY, 24, 23);
+            renderCyclerOnHandText(graphics, player, onHandStack, x1 + itemOffsetX + 8, baseY - 7, 0);
         } else {
             int stepY = 20;
-            int verticalPadX = 20; // Aligns identically with the center slot (x1) of Horizontal mode
             int middleSlotY = baseY - stepY;
-            int topSlotY = baseY - stepY * 2;
-            int slotX = rightHanded ? (centerX + 91 + verticalPadX) : (centerX - 91 - 29 - verticalPadX);
+            int topSlotY = bounds[2];
+            int slotX = bounds[0];
             int itemX = rightHanded ? (slotX + 10) : (slotX + 3);
 
             // 1. Draw full slot frames first so their background tint sits BEHIND the items
@@ -404,6 +444,7 @@ public final class SlotCyclerHandler {
             drawOffhandBoxBorderOnly(graphics, frameSprite, slotX, baseY, rightHanded);
             drawOffhandBoxBorderOnly(graphics, frameSprite, slotX, middleSlotY, rightHanded);
             graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HOTBAR_SELECTION_SPRITE, itemX - 4, middleSlotY, 24, 23);
+            renderCyclerOnHandText(graphics, player, onHandStack, rightHanded ? (slotX - 2) : (slotX + 31), middleSlotY + 9, rightHanded ? -1 : 1);
         }
     }
 
@@ -599,6 +640,41 @@ public final class SlotCyclerHandler {
         if (stack.isEmpty()) return;
         graphics.item(stack, x, y);
         graphics.itemDecorations(mc.font, stack, x, y);
+    }
+
+    private static void renderCyclerOnHandText(
+            GuiGraphicsExtractor graphics,
+            LocalPlayer player,
+            ItemStack onHand,
+            int anchorX,
+            int tinyY,
+            int alignMode
+    ) {
+        if (onHand.isEmpty()) return;
+        if (onHand.isDamageableItem()) {
+            int max = onHand.getMaxDamage();
+            int remaining = Math.max(0, max - onHand.getDamageValue());
+            float ratio = (float) remaining / (float) max;
+            int pct = Math.round(ratio * 100.0f);
+            int color = ratio > 0.60f ? 0xFF55FF55 : (ratio > 0.25f ? 0xFFFFFF55 : 0xFFFF5555);
+            int estW = String.valueOf(pct).length() * 4 + 3;
+            int drawX = alignMode > 0 ? anchorX : (alignMode == 0 ? anchorX - estW / 2 : anchorX - estW);
+            com.lockjinns.core.render.NumberRenderer.drawTinyPercentLeftAligned(graphics, drawX, tinyY, pct, color);
+        } else if (onHand.is(net.minecraft.world.item.Items.TOTEM_OF_UNDYING)) {
+            int total = 0;
+            Inventory inv = player.getInventory();
+            for (int i = 0; i < inv.getContainerSize(); i++) {
+                ItemStack s = inv.getItem(i);
+                if (s.is(net.minecraft.world.item.Items.TOTEM_OF_UNDYING)) total += s.getCount();
+            }
+            if (player.getOffhandItem().is(net.minecraft.world.item.Items.TOTEM_OF_UNDYING)) {
+                total += player.getOffhandItem().getCount();
+            }
+            int count = Math.max(1, total);
+            int estW = (String.valueOf(count).length() + 1) * 4 - 1;
+            int drawX = alignMode > 0 ? anchorX : (alignMode == 0 ? anchorX - estW / 2 : anchorX - estW);
+            com.lockjinns.core.render.NumberRenderer.drawTinyMultiplierLeftAligned(graphics, drawX, tinyY, count, 0xFFFFFFFF);
+        }
     }
 
     private static List<ItemStack> buildColumnRing(Inventory inv, int hotbarCol, boolean bottomToTop, boolean skipEmpty) {

@@ -3,6 +3,7 @@ package com.lockjinns.hud.client.mixin;
 import com.lockjinns.core.render.NumberRenderer;
 import com.lockjinns.hud.client.config.HudConfig;
 import com.lockjinns.hud.client.hud.CustomHungerHud;
+import com.lockjinns.hud.client.hud.EquipmentDurabilityHud;
 import com.lockjinns.hud.client.hud.HudBarState;
 import com.mojang.datafixers.util.Pair;
 import net.minecraft.client.DeltaTracker;
@@ -39,6 +40,17 @@ public abstract class HudMixin {
 
     @Shadow
     private Pair contextualInfoBar;
+
+    @Shadow
+    protected abstract void extractSlot(
+            GuiGraphicsExtractor graphics,
+            int x,
+            int y,
+            DeltaTracker deltaTracker,
+            net.minecraft.world.entity.player.Player player,
+            net.minecraft.world.item.ItemStack itemStack,
+            int seed
+    );
 
     @Unique
     private long lockhud$burnStartMs = 0L;
@@ -132,6 +144,79 @@ public abstract class HudMixin {
         int centerX = graphics.guiWidth() / 2;
         int levelY = graphics.guiHeight() - 35 - HudBarState.getExtraBarLift();
         NumberRenderer.drawTinyNumberCentered(graphics, centerX, levelY, experienceLevel, 0xFF80FF20);
+    }
+
+    @Redirect(
+            method = "extractItemHotbar",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;blitSprite(Lcom/mojang/renderpearl/api/pipeline/RenderPipeline;Lnet/minecraft/resources/Identifier;IIII)V"
+            )
+    )
+    protected void lockhud$redirectOffhandSprite(
+            GuiGraphicsExtractor graphics,
+            com.mojang.renderpearl.api.pipeline.RenderPipeline renderPipeline,
+            Identifier location,
+            int x,
+            int y,
+            int width,
+            int height
+    ) {
+        int centerX = this.minecraft.getWindow().getGuiScaledWidth() / 2;
+        boolean isOffhandLeft = (x == centerX - 91 - 29);
+        boolean isOffhandRight = (x == centerX + 91);
+        if (!isOffhandLeft && !isOffhandRight) {
+            graphics.blitSprite(renderPipeline, location, x, y, width, height);
+            return;
+        }
+        int shift = EquipmentDurabilityHud.getOffhandShiftPx();
+        int adjustedX = shift != 0 ? (isOffhandLeft ? (x - shift) : (x + shift)) : x;
+        float exactLift = EquipmentDurabilityHud.resolveWholeHotbarLiftFloat();
+        if (exactLift > 0.0001f) {
+            graphics.pose().pushMatrix();
+            graphics.pose().translate(0.0f, exactLift);
+            graphics.blitSprite(renderPipeline, location, adjustedX, y, width, height);
+            graphics.pose().popMatrix();
+        } else {
+            graphics.blitSprite(renderPipeline, location, adjustedX, y, width, height);
+        }
+    }
+
+    @Redirect(
+            method = "extractItemHotbar",
+            at = @At(
+                    value = "INVOKE",
+                    target = "Lnet/minecraft/client/gui/Hud;extractSlot(Lnet/minecraft/client/gui/GuiGraphicsExtractor;IILnet/minecraft/client/DeltaTracker;Lnet/minecraft/world/entity/player/Player;Lnet/minecraft/world/item/ItemStack;I)V"
+            )
+    )
+    protected void lockhud$redirectOffhandItem(
+            Hud instance,
+            GuiGraphicsExtractor graphics,
+            int x,
+            int y,
+            DeltaTracker deltaTracker,
+            net.minecraft.world.entity.player.Player player,
+            net.minecraft.world.item.ItemStack itemStack,
+            int seed
+    ) {
+        int centerX = this.minecraft.getWindow().getGuiScaledWidth() / 2;
+        boolean isOffhandLeft = (x == centerX - 91 - 26);
+        boolean isOffhandRight = (x == centerX + 91 + 10);
+        if (!isOffhandLeft && !isOffhandRight) {
+            this.extractSlot(graphics, x, y, deltaTracker, player, itemStack, seed);
+            return;
+        }
+        int shift = EquipmentDurabilityHud.getOffhandShiftPx();
+        int adjustedX = shift != 0 ? (isOffhandLeft ? (x - shift) : (x + shift)) : x;
+        float exactLift = EquipmentDurabilityHud.resolveWholeHotbarLiftFloat();
+        if (exactLift > 0.0001f) {
+            graphics.pose().pushMatrix();
+            graphics.pose().translate(0.0f, exactLift);
+            this.extractSlot(graphics, adjustedX, y, deltaTracker, player, itemStack, seed);
+            graphics.pose().popMatrix();
+        } else {
+            this.extractSlot(graphics, adjustedX, y, deltaTracker, player, itemStack, seed);
+        }
     }
 
     @Inject(method = "extractHotbarAndDecorations", at = @At("TAIL"))

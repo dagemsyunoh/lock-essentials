@@ -26,13 +26,17 @@ public class InventoryConfig {
     public boolean slotCyclerHudOnlyWhenCycling = false; // false = Always visible, true = Fade out after cycling
 
     // ==========================================
-    // 2. Container Tooltip Previews
+    // 2. Container Tooltip Previews & Enhanced Tooltips
     // ==========================================
     public boolean containerPreviewEnabled = true;
     public boolean containerPreviewShulkerBox = true;
     public boolean containerPreviewHideEmptyShulkerSlots = false;
     public boolean containerPreviewShowShulkerBar = true;
     public boolean containerPreviewBundle = true;
+    public boolean enhancedItemTooltipsEnabled = true;
+    public boolean enhancedTooltipHideItemEffects = false;
+    public boolean enhancedTooltipUseWhenAppliedForAbsorption = true;
+    public boolean enhancedTooltipHideHeartRate = false;
 
     // ==========================================
     // 3. Armor / Elytra Quickswap
@@ -50,6 +54,12 @@ public class InventoryConfig {
                         loaded.containerPreviewShulkerBox = true;
                         loaded.containerPreviewShowShulkerBar = true;
                         loaded.containerPreviewBundle = true;
+                    }
+                    if (!rawJson.contains("\"enhancedItemTooltipsEnabled\"")) {
+                        loaded.enhancedItemTooltipsEnabled = true;
+                        loaded.enhancedTooltipHideItemEffects = false;
+                        loaded.enhancedTooltipUseWhenAppliedForAbsorption = true;
+                        loaded.enhancedTooltipHideHeartRate = false;
                     }
                     if (!rawJson.contains("\"elytraQuickswapEnabled\"")) {
                         loaded.elytraQuickswapEnabled = true;

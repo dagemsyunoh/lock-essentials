@@ -1,5 +1,6 @@
 package com.lockjinns.inventory.client.render;
 
+import com.lockjinns.core.render.ItemTooltipRenderer;
 import com.lockjinns.core.render.RenderUtils;
 import com.lockjinns.inventory.client.config.InventoryConfig;
 import net.minecraft.client.Minecraft;
@@ -69,36 +70,26 @@ public final class ContainerTooltipRenderer {
                 return Optional.of(base);
             }
 
-            // Find the effective selected index (iteminteractions defaults to first non-empty item when rawIdx < 0)
-            int effectiveIdx = rawIdx;
-            if (effectiveIdx < 0 || effectiveIdx >= nativeContainer.getContainerSize() || nativeContainer.getItem(effectiveIdx).isEmpty()) {
-                for (int i = 0; i < nativeContainer.getContainerSize(); i++) {
-                    if (!nativeContainer.getItem(i).isEmpty()) {
-                        effectiveIdx = i;
-                        break;
-                    }
-                }
-            }
-            if (effectiveIdx < 0 || effectiveIdx >= nativeContainer.getContainerSize()) {
+            if (rawIdx < 0 || rawIdx >= nativeContainer.getContainerSize() || nativeContainer.getItem(rawIdx).isEmpty()) {
                 return Optional.of(base);
             }
 
-            ItemStack chosen = nativeContainer.getItem(effectiveIdx);
+            ItemStack chosen = nativeContainer.getItem(rawIdx);
             if (chosen.isEmpty()) {
                 return Optional.of(base);
             }
 
             List<ItemStack> display = base.stacks();
             // 1. Direct slot match when full 27-slot layout is shown
-            if (effectiveIdx < display.size()
-                    && ItemStack.isSameItemSameComponents(display.get(effectiveIdx), chosen)
-                    && display.get(effectiveIdx).getCount() == chosen.getCount()) {
-                return Optional.of(new ExtractedContainer(display, base.totalSlots(), base.cols(), base.isBundle(), base.fillRatio(), base.frameColor(), effectiveIdx, chosen));
+            if (rawIdx < display.size()
+                    && ItemStack.isSameItemSameComponents(display.get(rawIdx), chosen)
+                    && display.get(rawIdx).getCount() == chosen.getCount()) {
+                return Optional.of(new ExtractedContainer(display, base.totalSlots(), base.cols(), base.isBundle(), base.fillRatio(), base.frameColor(), rawIdx, chosen));
             }
 
             // 2. Match exact nth occurrence when empty slots are hidden
             int targetOccurrence = 0;
-            for (int i = 0; i < effectiveIdx; i++) {
+            for (int i = 0; i < rawIdx; i++) {
                 ItemStack prev = nativeContainer.getItem(i);
                 if (!prev.isEmpty() && ItemStack.isSameItemSameComponents(prev, chosen) && prev.getCount() == chosen.getCount()) {
                     targetOccurrence++;
@@ -613,34 +604,65 @@ public final class ContainerTooltipRenderer {
             int mouseX,
             int mouseY
     ) {
+        InventoryConfig cfg = InventoryConfig.INSTANCE;
         Optional<ExtractedContainer> extractedOpt = extractContainerData(stack, false);
-        if (extractedOpt.isEmpty()) {
+        boolean hasContainerPreview = extractedOpt.isPresent();
+
+        if (!hasContainerPreview && !cfg.enhancedItemTooltipsEnabled) {
             return false;
         }
-        ExtractedContainer data = extractedOpt.get();
+
         Minecraft mc = Minecraft.getInstance();
         TooltipFlag flag = mc.options.advancedItemTooltips ? TooltipFlag.Default.ADVANCED : TooltipFlag.Default.NORMAL;
         List<Component> rawLines = stack.getTooltipLines(Item.TooltipContext.of(mc.level), mc.player, flag);
-        List<ClientTooltipComponent> components = new ArrayList<>(rawLines.size() + 1);
-        for (int i = 0; i < rawLines.size(); i++) {
-            Component line = rawLines.get(i);
-            if (i > 0 && isContainerSummaryLine(line)) {
-                continue;
+
+        boolean suppressContainerText = hasContainerPreview
+                || (!cfg.containerPreviewEnabled && (stack.has(DataComponents.CONTAINER) || stack.has(DataComponents.BUNDLE_CONTENTS)));
+
+        List<ClientTooltipComponent> components = new ArrayList<>(rawLines.size() + 2);
+        if (cfg.enhancedItemTooltipsEnabled) {
+            var enhanced = ItemTooltipRenderer.buildTooltipData(
+                    mc,
+                    stack,
+                    rawLines,
+                    suppressContainerText,
+                    cfg.enhancedTooltipHideItemEffects,
+                    cfg.enhancedTooltipUseWhenAppliedForAbsorption,
+                    cfg.enhancedTooltipHideHeartRate,
+                    null
+            );
+            components.add(ClientTooltipComponent.create(enhanced.title().getVisualOrderText()));
+            for (Component extraLine : enhanced.extraLines()) {
+                components.add(ClientTooltipComponent.create(extraLine.getVisualOrderText()));
             }
-            Component sanitized = RenderUtils.sanitizeTooltipLine(line);
-            components.add(ClientTooltipComponent.create(sanitized.getVisualOrderText()));
+            if (!enhanced.foodStats().isEmpty()) {
+                components.add(new ItemTooltipRenderer.FoodStatsTooltipComponent(enhanced.foodStats()));
+            }
+        } else {
+            for (int i = 0; i < rawLines.size(); i++) {
+                Component line = rawLines.get(i);
+                if (i > 0 && suppressContainerText && isContainerSummaryLine(line)) {
+                    continue;
+                }
+                Component sanitized = RenderUtils.sanitizeTooltipLine(line);
+                components.add(ClientTooltipComponent.create(sanitized.getVisualOrderText()));
+            }
         }
-        int rows = (int) Math.ceil((double) data.stacks().size() / data.cols());
-        boolean showBar = InventoryConfig.INSTANCE.containerPreviewShowShulkerBar && data.fillRatio() >= 0.0f;
-        components.add(new ContainerGridTooltipComponent(
-                data.stacks(),
-                data.cols(),
-                rows,
-                showBar,
-                data.fillRatio(),
-                data.frameColor(),
-                data.selectedIndex()
-        ));
+
+        ExtractedContainer data = extractedOpt.orElse(null);
+        if (data != null) {
+            int rows = (int) Math.ceil((double) data.stacks().size() / data.cols());
+            boolean showBar = cfg.containerPreviewShowShulkerBar && data.fillRatio() >= 0.0f;
+            components.add(new ContainerGridTooltipComponent(
+                    data.stacks(),
+                    data.cols(),
+                    rows,
+                    showBar,
+                    data.fillRatio(),
+                    data.frameColor(),
+                    data.selectedIndex()
+            ));
+        }
 
         int[] resolvedBox = new int[]{-1, -1, 0, 0};
         ClientTooltipPositioner trackingPositioner = (screenWidth, screenHeight, cursorX, cursorY, tooltipWidth, tooltipHeight) -> {
@@ -662,7 +684,7 @@ public final class ContainerTooltipRenderer {
                 false
         );
 
-        if (data.selectedIndex() >= 0 && !data.selectedStack().isEmpty() && resolvedBox[0] >= 0) {
+        if (data != null && data.selectedIndex() >= 0 && !data.selectedStack().isEmpty() && resolvedBox[0] >= 0) {
             graphics.nextStratum();
             renderSelectedItemPopup(graphics, font, data.selectedStack(), resolvedBox[0], resolvedBox[1], resolvedBox[2]);
         }
@@ -678,14 +700,58 @@ public final class ContainerTooltipRenderer {
             int tooltipY,
             int tooltipW
     ) {
-        Component itemName = selectedStack.getHoverName();
+        InventoryConfig cfg = InventoryConfig.INSTANCE;
+        Minecraft mc = Minecraft.getInstance();
+        TooltipFlag flag = mc.options.advancedItemTooltips ? TooltipFlag.Default.ADVANCED : TooltipFlag.Default.NORMAL;
+        List<Component> rawLines = selectedStack.getTooltipLines(Item.TooltipContext.of(mc.level), mc.player, flag);
+
         Optional<ExtractedContainer> nestedOpt = extractContainerData(selectedStack, true);
-
-        int textW = font.width(itemName);
-        int innerW = textW;
-        int innerH = font.lineHeight;
-
         ExtractedContainer nested = nestedOpt.orElse(null);
+
+        Component title;
+        List<Component> extraLines = new ArrayList<>();
+        ItemTooltipRenderer.FoodStats foodStats = null;
+
+        if (cfg.enhancedItemTooltipsEnabled) {
+            var enhanced = ItemTooltipRenderer.buildTooltipData(
+                    mc,
+                    selectedStack,
+                    rawLines,
+                    nested != null,
+                    cfg.enhancedTooltipHideItemEffects,
+                    cfg.enhancedTooltipUseWhenAppliedForAbsorption,
+                    cfg.enhancedTooltipHideHeartRate,
+                    null
+            );
+            title = enhanced.title();
+            extraLines.addAll(enhanced.extraLines());
+            if (!enhanced.foodStats().isEmpty()) {
+                foodStats = enhanced.foodStats();
+            }
+        } else {
+            title = !rawLines.isEmpty() ? rawLines.getFirst() : selectedStack.getHoverName();
+            for (int i = 1; i < rawLines.size(); i++) {
+                Component line = rawLines.get(i);
+                if (nested != null && isContainerSummaryLine(line)) {
+                    continue;
+                }
+                extraLines.add(RenderUtils.sanitizeTooltipLine(line));
+            }
+        }
+
+        int lineH = font.lineHeight + 1;
+        int innerW = font.width(title);
+        for (Component extra : extraLines) {
+            innerW = Math.max(innerW, font.width(extra));
+        }
+
+        int foodH = ItemTooltipRenderer.computeFoodStatsHeight(foodStats);
+        if (foodH > 0) {
+            innerW = Math.max(innerW, ItemTooltipRenderer.computeFoodStatsWidth(font, foodStats));
+        }
+
+        int innerH = font.lineHeight + extraLines.size() * lineH + foodH;
+
         int nestedCols = 0;
         int nestedRows = 0;
         int nestedFrameW = 0;
@@ -698,11 +764,10 @@ public final class ContainerTooltipRenderer {
             innerH += 4 + nestedFrameH;
         }
 
-        int padX = 3;
+        boolean hasRichDetails = !extraLines.isEmpty() || foodH > 0 || (nested != null && !nested.stacks().isEmpty());
+        int padX = 4;
         int padY = 4;
-        int popupW = (nested != null && !nested.stacks().isEmpty())
-                ? Math.max(tooltipW + 6, innerW + padX * 2)
-                : (innerW + padX * 2);
+        int popupW = innerW + padX * 2;
         int popupH = innerH + padY * 2;
         int popupX = Mth.clamp(tooltipX - 3 + ((tooltipW + 6) - popupW) / 2, 4, Math.max(4, graphics.guiWidth() - popupW - 4));
         int popupY = Math.max(4, tooltipY - popupH - 6);
@@ -718,13 +783,25 @@ public final class ContainerTooltipRenderer {
         graphics.fill(popupX, popupY + 1, popupX + 1, popupY + popupH - 1, borderTop);
         graphics.fill(popupX + popupW - 1, popupY + 1, popupX + popupW, popupY + popupH - 1, borderTop);
 
-        int textX = popupX + (popupW - textW) / 2;
-        int textY = popupY + padY;
-        graphics.text(font, itemName, textX, textY, 0xFFFFFFFF, true);
+        int contentX = popupX + padX;
+        int titleX = hasRichDetails ? contentX : (popupX + (popupW - font.width(title)) / 2);
+        int curY = popupY + padY;
+        graphics.text(font, title, titleX, curY, 0xFFFFFFFF, true);
+        curY += font.lineHeight + 1;
+
+        for (Component extra : extraLines) {
+            graphics.text(font, extra, contentX, curY, 0xFFFFFFFF, true);
+            curY += lineH;
+        }
+
+        if (foodH > 0) {
+            ItemTooltipRenderer.drawFoodStats(graphics, font, contentX, curY - 1, foodStats, 0xFFFFFFFF);
+            curY += foodH;
+        }
 
         if (nested != null && !nested.stacks().isEmpty()) {
             int gridX = popupX + (popupW - nestedFrameW) / 2;
-            int gridY = textY + font.lineHeight + 4;
+            int gridY = curY + 3;
             drawBeveledGrid(graphics, font, gridX, gridY, nested.stacks(), nestedCols, nestedRows, nested.frameColor(), -1);
         }
     }
