@@ -39,6 +39,17 @@ public class EquipmentDurabilityHud {
         return HudConfig.INSTANCE.durabilityEnabled ? lastPanelHeight : 0;
     }
 
+    public static boolean isBottomCenterAnchor() {
+        HudConfig cfg = HudConfig.INSTANCE;
+        return cfg.durabilityEnabled && cfg.durabilityAnchor == ScreenAnchor.BOTTOM_CENTER;
+    }
+
+    public static String getDurabilityDisplayModeName() {
+        HudConfig cfg = HudConfig.INSTANCE;
+        if (!cfg.durabilityEnabled) return "ICON_ONLY";
+        return cfg.durabilityDisplayMode.name();
+    }
+
     private static void ensureSlotCyclerBridge() {
         if (!LOCK_INVENTORY_LOADED || slotCyclerBridgeChecked) return;
         slotCyclerBridgeChecked = true;
@@ -62,8 +73,96 @@ public class EquipmentDurabilityHud {
         return 0.0f;
     }
 
-    public static int resolveWholeHotbarLift() {
-        return Math.round(resolveWholeHotbarLiftFloat());
+    public static int getDynamicXpTextWidth(boolean leftSide) {
+        HudConfig cfg = HudConfig.INSTANCE;
+        if (!cfg.expLocatorEnabled || !cfg.alwaysShowExpAndLevel) return 0;
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc.player;
+        if (player == null || mc.gameMode == null || !mc.gameMode.hasExperience()) return 0;
+        int xpNeeded = player.getXpNeededForNextLevel();
+        if (xpNeeded <= 0) return 0;
+        int currentXp = Math.clamp(Math.round(player.experienceProgress * xpNeeded), 0, xpNeeded);
+        if (leftSide) {
+            int level = player.experienceLevel;
+            int baseXp = level <= 16
+                    ? (level * level + 6 * level)
+                    : (level <= 31
+                    ? (int) Math.round(2.5 * level * level - 40.5 * level + 360.0)
+                    : (int) Math.round(4.5 * level * level - 162.5 * level + 2220.0));
+            int totalOverallXp = Math.max(0, baseXp + currentXp);
+            return String.valueOf(totalOverallXp).length() * 4 + 2;
+        } else {
+            String numStr = String.valueOf(currentXp);
+            String denStr = String.valueOf(xpNeeded);
+            return (numStr.length() + 1 + denStr.length()) * 4 + 2;
+        }
+    }
+
+    public static int getDynamicWingGap(boolean leftSide) {
+        HudConfig cfg = HudConfig.INSTANCE;
+        boolean iconOnly = cfg.durabilityDisplayMode == DurabilityDisplayMode.ICON_ONLY;
+        int baseGap = iconOnly
+                ? 4
+                : (cfg.durabilityDisplayMode != DurabilityDisplayMode.PERCENTAGE ? 35 : 28);
+        int upperTextW = estimateWingTextWidth(leftSide, cfg);
+        int xpTextW = getDynamicXpTextWidth(leftSide);
+        int upperGap = xpTextW + (upperTextW > 0 ? upperTextW + 4 : 0) + 4;
+
+        int offhandGap = 0;
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc.player;
+        if (player != null) {
+            boolean offhandOnLeft = (player.getMainArm() == HumanoidArm.RIGHT);
+            if (leftSide == offhandOnLeft) {
+                int offhandTextW = estimateOffhandTextWidth(player.getOffhandItem(), player, cfg);
+                if (offhandTextW > 0) {
+                    offhandGap = 4 + offhandTextW + 4;
+                }
+            }
+        }
+
+        return Math.max(baseGap, Math.max(upperGap, offhandGap));
+    }
+
+    private static int estimateWingTextWidth(boolean leftSide, HudConfig cfg) {
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc.player;
+        boolean iconOnly = cfg.durabilityDisplayMode == DurabilityDisplayMode.ICON_ONLY;
+        int defaultW = iconOnly ? 0 : ((cfg.durabilityDisplayMode == DurabilityDisplayMode.PERCENTAGE) ? 15 : 27);
+        if (player == null) return defaultW;
+
+        int maxW = 0;
+        if (!iconOnly) {
+            EquipmentSlot[] wingSlots = leftSide
+                    ? new EquipmentSlot[]{EquipmentSlot.HEAD, EquipmentSlot.CHEST}
+                    : new EquipmentSlot[]{EquipmentSlot.LEGS, EquipmentSlot.FEET};
+            for (EquipmentSlot slot : wingSlots) {
+                ItemStack stack = player.getItemBySlot(slot);
+                if (!stack.isEmpty() && stack.isDamageableItem()) {
+                    HudEntry entry = buildSlotEntry(stack, cfg);
+                    maxW = Math.max(maxW, estimateTinyWidth(entry.value, entry.secondaryValue, entry.type));
+                }
+            }
+        }
+
+        // Include ammo counter width (e.g., 500/500) on the weapon side when holding a bow/crossbow
+        boolean mainHandOnLeft = (player.getMainArm() == HumanoidArm.LEFT);
+        ItemStack mainHand = player.getMainHandItem();
+        ItemStack offHand = player.getOffhandItem();
+        boolean hasRangedWeapon = mainHand.getItem() instanceof net.minecraft.world.item.ProjectileWeaponItem
+                || offHand.getItem() instanceof net.minecraft.world.item.ProjectileWeaponItem;
+        if (hasRangedWeapon && leftSide == mainHandOnLeft) {
+            int totalAmmo = 0;
+            for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+                ItemStack s = player.getInventory().getItem(i);
+                if (isAmmoItem(s)) totalAmmo += s.getCount();
+            }
+            if (isAmmoItem(offHand)) totalAmmo += offHand.getCount();
+            int maxAmmo = Math.max(totalAmmo, 64);
+            maxW = Math.max(maxW, estimateTinyWidth(totalAmmo, maxAmmo, EntryType.RAW));
+        }
+
+        return maxW > 0 ? maxW : defaultW;
     }
 
     public static int getOffhandShiftPx() {
@@ -73,14 +172,30 @@ public class EquipmentDurabilityHud {
         if (player == null) return 0;
         ItemStack offHand = player.getOffhandItem();
         if (offHand.isEmpty()) return 0;
+
+        boolean offhandOnLeft = (player.getMainArm() == HumanoidArm.RIGHT);
+        int baseShift = resolveOffhandBaseShift(offHand, cfg);
+        if (isBottomCenterAnchor()) {
+            int wingGap = getDynamicWingGap(offhandOnLeft);
+            int minClearShift = Math.max(0, wingGap - 7);
+            return Math.max(baseShift, minClearShift);
+        }
+        if (baseShift == 0) return 0;
+
+        int gap = 4;
+        int estW = estimateOffhandTextWidth(offHand, player, cfg);
+        return Math.max(0, 2 * gap + estW - 7);
+    }
+
+    private static int resolveOffhandBaseShift(ItemStack offHand, HudConfig cfg) {
         if (offHand.isDamageableItem() && cfg.durabilityDisplayMode != DurabilityDisplayMode.ICON_ONLY) {
-            return cfg.durabilityDisplayMode == DurabilityDisplayMode.PERCENTAGE ? 20 : 36;
+            return cfg.durabilityDisplayMode == DurabilityDisplayMode.PERCENTAGE ? 28 : 44;
         }
         if (offHand.is(Items.TOTEM_OF_UNDYING)) {
-            return 16;
+            return 24;
         }
         if (isAmmoItem(offHand)) {
-            return 28;
+            return 36;
         }
         return 0;
     }
@@ -105,7 +220,8 @@ public class EquipmentDurabilityHud {
 
         Minecraft mc = Minecraft.getInstance();
         LocalPlayer player = mc.player;
-        if (player == null) {
+        if (player == null || mc.gui.screen() != null) {
+            lastPanelHeight = 0;
             HudLayoutManager.resetModule(HudLayoutManager.Module.DURABILITY);
             return;
         }
@@ -186,6 +302,26 @@ public class EquipmentDurabilityHud {
         boolean alignRight = cfg.durabilityAnchor.name().endsWith("RIGHT");
         int slotX = alignRight ? (startX + panelWidth - slotSize) : startX;
 
+        if (cyclerBounds != null) {
+            int maxTextW = 0;
+            for (HudEntry entry : entries) {
+                if (!entry.icon.isEmpty() && shouldShowEntryValue(entry, cfg)) {
+                    maxTextW = Math.max(maxTextW, estimateTinyWidth(entry.value, entry.secondaryValue, entry.type));
+                }
+            }
+            int contentLeft = alignRight ? (maxTextW > 0 ? slotX - 4 - maxTextW : slotX) : slotX;
+            int contentRight = alignRight ? (slotX + slotSize) : (maxTextW > 0 ? slotX + slotSize + 4 + maxTextW : slotX + slotSize);
+
+            boolean cyclerOnRight = cyclerBounds[0] >= graphics.guiWidth() / 2;
+            int cyclerVisualLeft = cyclerOnRight ? (cyclerBounds[0] + 7) : cyclerBounds[0];
+            int cyclerVisualRight = cyclerOnRight ? cyclerBounds[1] : (cyclerBounds[1] - 7);
+
+            boolean overlapsX = contentLeft < cyclerVisualRight + 4 && contentRight > cyclerVisualLeft - 4;
+            if (overlapsX && (startY + panelHeight) > (cyclerBounds[2] - 2)) {
+                startY = cyclerBounds[2] - 2 - panelHeight;
+            }
+        }
+
         renderVerticalColumn(graphics, font, entries, cfg, slotX, startY, slotSize, spacing, alignRight);
     }
 
@@ -257,77 +393,86 @@ public class EquipmentDurabilityHud {
         int screenHeight = graphics.guiHeight();
         int centerX = screenWidth / 2;
 
-        // Helmet & Chestplate on left; Leggings & Boots on right; extra gears placed below whichever column is shorter
+        boolean offhandOnLeft = (player.getMainArm() == HumanoidArm.RIGHT);
+        boolean horizontalCycler = cyclerBounds != null && (cyclerBounds[1] - cyclerBounds[0]) > 40;
+        boolean verticalCycler = cyclerBounds != null && !horizontalCycler;
+
+        // Helmet & Chestplate on left; Leggings & Boots on right (or 1 on Vertical Slot Cycler side + 3 on Offhand side so total height stays low)
         List<HudEntry> leftEntries = new ArrayList<>();
         List<HudEntry> rightEntries = new ArrayList<>();
-        leftEntries.add(entries.get(0));
-        leftEntries.add(entries.get(1));
-        rightEntries.add(entries.get(2));
-        rightEntries.add(entries.get(3));
+        if (verticalCycler && offhandOnLeft) {
+            leftEntries.add(entries.get(0));
+            leftEntries.add(entries.get(1));
+            leftEntries.add(entries.get(2));
+            rightEntries.add(entries.get(3));
+        } else if (verticalCycler) {
+            leftEntries.add(entries.get(0));
+            rightEntries.add(entries.get(1));
+            rightEntries.add(entries.get(2));
+            rightEntries.add(entries.get(3));
+        } else {
+            leftEntries.add(entries.get(0));
+            leftEntries.add(entries.get(1));
+            rightEntries.add(entries.get(2));
+            rightEntries.add(entries.get(3));
+        }
+
+        // Account for the 2 extra vertical slots occupied by the Vertical Slot Cycler when balancing extra gear
+        int leftVisualBias = (verticalCycler && !offhandOnLeft) ? 2 : 0;
+        int rightVisualBias = (verticalCycler && offhandOnLeft) ? 2 : 0;
 
         for (int i = 4; i < entries.size(); i++) {
-            if (leftEntries.size() <= rightEntries.size()) {
+            if (leftEntries.size() + leftVisualBias <= rightEntries.size() + rightVisualBias) {
                 leftEntries.add(entries.get(i));
             } else {
                 rightEntries.add(entries.get(i));
             }
         }
 
-        // Pad the shorter column with an empty slot so both wings always match in height
-        HudEntry emptySlot = new HudEntry(ItemStack.EMPTY, 0, 0, EntryType.NONE, 0xFFFFFFFF, false, false);
-        while (leftEntries.size() < rightEntries.size()) {
-            leftEntries.add(emptySlot);
-        }
-        while (rightEntries.size() < leftEntries.size()) {
-            rightEntries.add(emptySlot);
-        }
-
-        boolean offhandOnLeft = (player.getMainArm() == HumanoidArm.RIGHT);
-        boolean horizontalCycler = cyclerBounds != null && (cyclerBounds[1] - cyclerBounds[0]) > 40;
         int offhandShift = getOffhandShiftPx();
 
-        int wingGap = (cfg.durabilityDisplayMode == DurabilityDisplayMode.ICON_ONLY)
-                ? 4
-                : (cfg.durabilityDisplayMode != DurabilityDisplayMode.PERCENTAGE ? 44 : 28);
+        int leftWingGap = getDynamicWingGap(true);
+        int rightWingGap = getDynamicWingGap(false);
 
-        // 1. Left Wing (Helmet, Chestplate, + extra gear below; text on RIGHT of gear, clearing green XP text)
+        // 1. Left Wing (Helmet, Chestplate, + extra gear below; text on RIGHT of gear, clearing dynamic green XP text)
         int leftSlotX;
         int leftBottomY;
         if (offhandOnLeft) {
-            leftSlotX = centerX - 91 - Math.max(22 + offhandShift, wingGap + slotSize) + cfg.durabilityOffsetX;
+            leftSlotX = (offhandShift > 0 ? (centerX - 91 - 22 - offhandShift) : (centerX - 91 - Math.max(22, leftWingGap + slotSize))) + cfg.durabilityOffsetX;
             leftBottomY = screenHeight - 23 - 2 + cfg.durabilityOffsetY;
         } else if (cyclerBounds != null) {
-            int inwardX = centerX - 91 - wingGap - slotSize;
-            leftSlotX = inwardX + cfg.durabilityOffsetX;
-            leftBottomY = (horizontalCycler ? (cyclerBounds[2] - 11) : (cyclerBounds[2] + 18)) + cfg.durabilityOffsetY;
+            int alignedX = horizontalCycler ? (cyclerBounds[1] - 7 - slotSize - 20) : cyclerBounds[0];
+            leftSlotX = alignedX + cfg.durabilityOffsetX;
+            leftBottomY = cyclerBounds[2] - 2 + cfg.durabilityOffsetY;
         } else {
-            leftSlotX = centerX - 91 - wingGap - slotSize + cfg.durabilityOffsetX;
+            leftSlotX = centerX - 91 - leftWingGap - slotSize + cfg.durabilityOffsetX;
             leftBottomY = screenHeight - 2 + cfg.durabilityOffsetY;
         }
 
-        // 2. Right Wing (Leggings, Boots, + extra gear below; text on LEFT of gear, clearing green XP text)
+        // 2. Right Wing (Leggings, Boots, + extra gear below; text on LEFT of gear, clearing dynamic green XP text)
         int rightSlotX;
         int rightBottomY;
         if (!offhandOnLeft) {
-            rightSlotX = centerX + 91 + Math.max(7 + offhandShift, wingGap) + cfg.durabilityOffsetX;
+            rightSlotX = (offhandShift > 0 ? (centerX + 91 + 7 + offhandShift) : (centerX + 91 + Math.max(7, rightWingGap))) + cfg.durabilityOffsetX;
             rightBottomY = screenHeight - 23 - 2 + cfg.durabilityOffsetY;
         } else if (cyclerBounds != null) {
-            int inwardX = centerX + 91 + wingGap;
-            rightSlotX = inwardX + cfg.durabilityOffsetX;
-            rightBottomY = (horizontalCycler ? (cyclerBounds[2] - 11) : (cyclerBounds[2] + 18)) + cfg.durabilityOffsetY;
+            int alignedX = horizontalCycler ? (cyclerBounds[0] + 7 + 20) : (cyclerBounds[0] + 7);
+            rightSlotX = alignedX + cfg.durabilityOffsetX;
+            rightBottomY = cyclerBounds[2] - 2 + cfg.durabilityOffsetY;
         } else {
-            rightSlotX = centerX + 91 + wingGap + cfg.durabilityOffsetX;
+            rightSlotX = centerX + 91 + rightWingGap + cfg.durabilityOffsetX;
             rightBottomY = screenHeight - 2 + cfg.durabilityOffsetY;
         }
 
-        // Align both columns to the exact same height and baseline, lifting smoothly only when Slot Cycler is not horizontal
-        int hotbarLift = horizontalCycler ? 0 : resolveWholeHotbarLift();
-        int sharedBottomY = Math.min(leftBottomY, rightBottomY) - hotbarLift;
-        int sharedHeight = (slotSize + spacing) * leftEntries.size() - spacing;
-        int sharedStartY = sharedBottomY - sharedHeight;
+        // Anchor each wing with an even 2px gap above its own base (Offhand or Slot Cycler)
+        int leftHeight = (slotSize + spacing) * leftEntries.size() - spacing;
+        int leftStartY = leftBottomY - leftHeight;
 
-        renderVerticalColumn(graphics, font, leftEntries, cfg, leftSlotX, sharedStartY, slotSize, spacing, false);
-        renderVerticalColumn(graphics, font, rightEntries, cfg, rightSlotX, sharedStartY, slotSize, spacing, true);
+        int rightHeight = (slotSize + spacing) * rightEntries.size() - spacing;
+        int rightStartY = rightBottomY - rightHeight;
+
+        renderVerticalColumn(graphics, font, leftEntries, cfg, leftSlotX, leftStartY, slotSize, spacing, false);
+        renderVerticalColumn(graphics, font, rightEntries, cfg, rightSlotX, rightStartY, slotSize, spacing, true);
     }
 
     private static boolean shouldShowEntryValue(HudEntry entry, HudConfig cfg) {
@@ -403,8 +548,9 @@ public class EquipmentDurabilityHud {
     public static void renderOffhandOverlay(GuiGraphicsExtractor graphics) {
         HudConfig cfg = HudConfig.INSTANCE;
         if (!cfg.durabilityEnabled) return;
-        LocalPlayer player = Minecraft.getInstance().player;
-        if (player == null) return;
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc.player;
+        if (player == null || mc.gui.screen() != null) return;
         renderOffhandHotbarText(graphics, player, cfg);
     }
 
@@ -438,11 +584,12 @@ public class EquipmentDurabilityHud {
         int secondaryValue = 0;
         int color = 0xFFFFFFFF;
 
-        if (offHand.isDamageableItem() && cfg.durabilityDisplayMode != DurabilityDisplayMode.ICON_ONLY) {
+        String displayModeName = getDurabilityDisplayModeName();
+        if (offHand.isDamageableItem() && !"ICON_ONLY".equals(displayModeName)) {
             int max = offHand.getMaxDamage();
             int remaining = Math.max(0, max - offHand.getDamageValue());
             float ratio = (float) remaining / (float) max;
-            if (cfg.durabilityDisplayMode == DurabilityDisplayMode.PERCENTAGE) {
+            if ("PERCENTAGE".equals(displayModeName)) {
                 type = EntryType.PERCENT;
                 value = Math.round(ratio * 100.0f);
             } else {
@@ -469,13 +616,48 @@ public class EquipmentDurabilityHud {
         int tinyY = screenHeight - 13;
 
         int estW = estimateTinyWidth(value, secondaryValue, type);
-        if (offhandOnLeft) {
-            int hotbarLeft = screenWidth / 2 - 91;
-            drawTinyEntryValue(graphics, hotbarLeft - estW - 3, tinyY, value, secondaryValue, type, color);
+        int centerX = screenWidth / 2;
+        if (isBottomCenterAnchor()) {
+            int slotSize = 22;
+            int offhandShift = getOffhandShiftPx();
+            int leftWingGap = getDynamicWingGap(true);
+            int rightWingGap = getDynamicWingGap(false);
+            if (offhandOnLeft) {
+                int leftSlotX = (offhandShift > 0 ? (centerX - 91 - 22 - offhandShift) : (centerX - 91 - Math.max(22, leftWingGap + slotSize))) + cfg.durabilityOffsetX;
+                drawTinyEntryValue(graphics, leftSlotX + slotSize + 4, tinyY, value, secondaryValue, type, color);
+            } else {
+                int rightSlotX = (offhandShift > 0 ? (centerX + 91 + 7 + offhandShift) : (centerX + 91 + Math.max(7, rightWingGap))) + cfg.durabilityOffsetX;
+                drawTinyEntryValue(graphics, rightSlotX - 4 - estW, tinyY, value, secondaryValue, type, color);
+            }
+        } else if (offhandOnLeft) {
+            int hotbarLeft = centerX - 91;
+            int gap = 4;
+            drawTinyEntryValue(graphics, hotbarLeft - gap - estW, tinyY, value, secondaryValue, type, color);
         } else {
-            int hotbarRight = screenWidth / 2 + 91;
-            drawTinyEntryValue(graphics, hotbarRight + 3, tinyY, value, secondaryValue, type, color);
+            int hotbarRight = centerX + 91;
+            int gap = 4;
+            drawTinyEntryValue(graphics, hotbarRight + gap, tinyY, value, secondaryValue, type, color);
         }
+    }
+
+    private static int estimateOffhandTextWidth(ItemStack offHand, LocalPlayer player, HudConfig cfg) {
+        if (offHand.isDamageableItem() && cfg.durabilityDisplayMode != DurabilityDisplayMode.ICON_ONLY) {
+            int max = offHand.getMaxDamage();
+            int remaining = Math.max(0, max - offHand.getDamageValue());
+            float ratio = (float) remaining / (float) max;
+            if (cfg.durabilityDisplayMode == DurabilityDisplayMode.PERCENTAGE) {
+                return estimateTinyWidth(Math.round(ratio * 100.0f), 0, EntryType.PERCENT);
+            }
+            return estimateTinyWidth(remaining, max, EntryType.RAW);
+        }
+        if (offHand.is(Items.TOTEM_OF_UNDYING)) {
+            return estimateTinyWidth(countTotalTotems(player), 0, EntryType.TOTEM_COUNT);
+        }
+        if (isAmmoItem(offHand)) {
+            AmmoSummary ammo = countHeldAmmo(player, offHand);
+            return estimateTinyWidth(ammo.sameCount, ammo.totalCount, EntryType.AMMO_FRACTION);
+        }
+        return 0;
     }
 
     private static int estimateTinyWidth(int value, int secondaryValue, EntryType type) {

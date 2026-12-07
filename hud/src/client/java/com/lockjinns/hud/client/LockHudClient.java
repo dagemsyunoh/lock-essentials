@@ -219,7 +219,11 @@ public class LockHudClient implements ClientModInitializer {
             if (world instanceof ClientLevel clientLevel) {
                 net.minecraft.world.item.ItemStack held = player.getItemInHand(hand);
                 if (!held.isEmpty() && held.getItem() instanceof net.minecraft.world.item.BlockItem) {
-                    TargetInfoHud.onPlayerPlacedBlock(clientLevel, hitResult.getBlockPos().relative(hitResult.getDirection()));
+                    net.minecraft.core.BlockPos hitPos = hitResult.getBlockPos();
+                    net.minecraft.core.BlockPos placedPos = clientLevel.getBlockState(hitPos).canBeReplaced()
+                            ? hitPos
+                            : hitPos.relative(hitResult.getDirection());
+                    TargetInfoHud.onPlayerPlacedBlock(clientLevel, placedPos, held);
                 } else {
                     TargetInfoHud.onPlayerInteractBlock(clientLevel, hitResult.getBlockPos());
                 }

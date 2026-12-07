@@ -101,6 +101,16 @@ public final class JadeCompat {
                 && (System.currentTimeMillis() - lastRequestTimeMs) < 400L;
     }
 
+    public static void invalidateBlock(BlockPos pos) {
+        long packed = pos.asLong();
+        RECEIVED_POSITIONS.remove(packed);
+        NEARBY_SYNCED_AT_MS.remove(packed);
+        if (Objects.equals(pos, lastRequestedPos)) {
+            lastRequestedPos = null;
+            lastRequestTimeMs = 0L;
+        }
+    }
+
     public static void registerPayloads() {
         if (NATIVE_JADE_LOADED) {
             return;
@@ -197,6 +207,10 @@ public final class JadeCompat {
             return;
         }
         if (!serverConnected || activeBlockProviderIds.isEmpty() || !ClientPlayNetworking.canSend(RequestBlockPayload.TYPE)) {
+            return;
+        }
+        if (mc.gui.screen() != null) {
+            lastRequestedPos = null;
             return;
         }
 

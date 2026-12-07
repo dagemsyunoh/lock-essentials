@@ -226,14 +226,34 @@ public final class SlotCyclerHandler {
         int centerX = screenWidth / 2;
         int baseY = screenHeight - 23;
         boolean rightHanded = player.getMainArm() == HumanoidArm.RIGHT;
+        int xpWidth = resolveDynamicXpTextWidth(!rightHanded);
         if (InventoryConfig.INSTANCE.slotCyclerHudHorizontal) {
             int stepX = 20;
-            int startSlotX = rightHanded ? (centerX + 91) : (centerX - 91 - 29 - stepX * 2);
             int width = 29 + stepX * 2;
+            if (isDurabilityNotBottomCenter()) {
+                int gap = 4;
+                int textW = getCyclerOnHandTextWidth(player);
+                int innerGap = textW > 0 ? (2 * gap + textW - 7) : (gap - 7);
+                int startSlotX = rightHanded
+                        ? (centerX + 91 + innerGap)
+                        : (centerX - 91 - width - innerGap);
+                return new int[]{startSlotX, startSlotX + width, baseY};
+            }
+            int textW = getCyclerOnHandTextWidth(player);
+            int gap = 4;
+            int wingGap = resolveDynamicWingGap(!rightHanded);
+            int minHotbarClearance = textW > 0 ? (2 * gap + textW - 7) : (gap - 7);
+            int centeredInnerGap = wingGap > 0 ? (wingGap - 7 - stepX) : minHotbarClearance;
+            int innerGap = Math.max(minHotbarClearance, centeredInnerGap);
+            int startSlotX = rightHanded ? (centerX + 91 + innerGap) : (centerX - 91 - width - innerGap);
             return new int[]{startSlotX, startSlotX + width, baseY};
         } else {
             int stepY = 20;
-            int verticalPadX = 42;
+            int wingGap = resolveDynamicWingGap(!rightHanded);
+            int textW = getCyclerOnHandTextWidth(player);
+            int minTextPadX = textW > 0 ? (xpWidth + 2 * 4 + textW - 7) : (xpWidth + 4 - 7);
+            int basePadX = wingGap > 0 ? (wingGap - 7) : Math.max(35, xpWidth + 25);
+            int verticalPadX = Math.max(basePadX, minTextPadX);
             int topSlotY = baseY - stepY * 2;
             int slotX = rightHanded ? (centerX + 91 + verticalPadX) : (centerX - 91 - 29 - verticalPadX);
             return new int[]{slotX, slotX + 29, topSlotY};
@@ -408,7 +428,8 @@ public final class SlotCyclerHandler {
             drawOffhandBoxBorderOnly(graphics, frameSprite, x2, baseY, rightHanded);
             drawOffhandBoxBorderOnly(graphics, frameSprite, x1, baseY, rightHanded);
             graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HOTBAR_SELECTION_SPRITE, x1 + itemOffsetX - 4, baseY, 24, 23);
-            renderCyclerOnHandText(graphics, player, onHandStack, x1 + itemOffsetX + 8, baseY - 7, 0);
+            int textAnchorX = rightHanded ? (bounds[0] + 3) : (bounds[1] - 3);
+            renderCyclerOnHandText(graphics, player, onHandStack, textAnchorX, baseY + 9, rightHanded ? -1 : 1);
         } else {
             int stepY = 20;
             int middleSlotY = baseY - stepY;
@@ -444,7 +465,8 @@ public final class SlotCyclerHandler {
             drawOffhandBoxBorderOnly(graphics, frameSprite, slotX, baseY, rightHanded);
             drawOffhandBoxBorderOnly(graphics, frameSprite, slotX, middleSlotY, rightHanded);
             graphics.blitSprite(RenderPipelines.GUI_TEXTURED, HOTBAR_SELECTION_SPRITE, itemX - 4, middleSlotY, 24, 23);
-            renderCyclerOnHandText(graphics, player, onHandStack, rightHanded ? (slotX - 2) : (slotX + 31), middleSlotY + 9, rightHanded ? -1 : 1);
+            int textAnchorX = rightHanded ? (slotX + 3) : (slotX + 26);
+            renderCyclerOnHandText(graphics, player, onHandStack, textAnchorX, middleSlotY + 9, rightHanded ? -1 : 1);
         }
     }
 
@@ -642,6 +664,82 @@ public final class SlotCyclerHandler {
         graphics.itemDecorations(mc.font, stack, x, y);
     }
 
+    private static int getCyclerOnHandTextWidth(LocalPlayer player) {
+        ItemStack onHand = player.getMainHandItem();
+        if (onHand.isEmpty()) return 0;
+        if (onHand.isDamageableItem()) {
+            String mode = resolveDurabilityDisplayMode();
+            if ("ICON_ONLY".equals(mode)) return 0;
+            int max = onHand.getMaxDamage();
+            int remaining = Math.max(0, max - onHand.getDamageValue());
+            if ("PERCENTAGE".equals(mode)) {
+                int pct = Math.round(((float) remaining / (float) max) * 100.0f);
+                return String.valueOf(pct).length() * 4 + 3;
+            }
+            return (String.valueOf(remaining).length() + 1 + String.valueOf(max).length()) * 4 - 1;
+        }
+        if (onHand.is(net.minecraft.world.item.Items.TOTEM_OF_UNDYING)) {
+            int count = countTotalTotems(player);
+            return (String.valueOf(count).length() + 1) * 4 - 1;
+        }
+        return 0;
+    }
+
+    private static int countTotalTotems(LocalPlayer player) {
+        int total = 0;
+        Inventory inv = player.getInventory();
+        for (int i = 0; i < inv.getContainerSize(); i++) {
+            ItemStack s = inv.getItem(i);
+            if (s.is(net.minecraft.world.item.Items.TOTEM_OF_UNDYING)) total += s.getCount();
+        }
+        if (player.getOffhandItem().is(net.minecraft.world.item.Items.TOTEM_OF_UNDYING)) {
+            total += player.getOffhandItem().getCount();
+        }
+        return Math.max(1, total);
+    }
+
+    private static int resolveDynamicXpTextWidth(boolean leftSide) {
+        if (!net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("lock-hud")) return 0;
+        try {
+            Class<?> cls = Class.forName("com.lockjinns.hud.client.hud.EquipmentDurabilityHud");
+            return (int) cls.getMethod("getDynamicXpTextWidth", boolean.class).invoke(null, leftSide);
+        } catch (Throwable ignored) {
+            return 0;
+        }
+    }
+
+    private static int resolveDynamicWingGap(boolean leftSide) {
+        if (!net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("lock-hud")) return 0;
+        try {
+            Class<?> cls = Class.forName("com.lockjinns.hud.client.hud.EquipmentDurabilityHud");
+            return (int) cls.getMethod("getDynamicWingGap", boolean.class).invoke(null, leftSide);
+        } catch (Throwable ignored) {
+            return 0;
+        }
+    }
+
+    private static boolean isDurabilityNotBottomCenter() {
+        if (!net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("lock-hud")) return true;
+        try {
+            Class<?> hudCls = Class.forName("com.lockjinns.hud.client.hud.EquipmentDurabilityHud");
+            Object result = hudCls.getMethod("isBottomCenterAnchor").invoke(null);
+            return !(result instanceof Boolean b && b);
+        } catch (Throwable ignored) {
+            return true;
+        }
+    }
+
+    private static String resolveDurabilityDisplayMode() {
+        if (!net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("lock-hud")) return "PERCENTAGE";
+        try {
+            Class<?> hudCls = Class.forName("com.lockjinns.hud.client.hud.EquipmentDurabilityHud");
+            Object result = hudCls.getMethod("getDurabilityDisplayModeName").invoke(null);
+            return result instanceof String s ? s : "PERCENTAGE";
+        } catch (Throwable ignored) {
+            return "PERCENTAGE";
+        }
+    }
+
     private static void renderCyclerOnHandText(
             GuiGraphicsExtractor graphics,
             LocalPlayer player,
@@ -652,25 +750,24 @@ public final class SlotCyclerHandler {
     ) {
         if (onHand.isEmpty()) return;
         if (onHand.isDamageableItem()) {
+            String mode = resolveDurabilityDisplayMode();
+            if ("ICON_ONLY".equals(mode)) return;
             int max = onHand.getMaxDamage();
             int remaining = Math.max(0, max - onHand.getDamageValue());
             float ratio = (float) remaining / (float) max;
-            int pct = Math.round(ratio * 100.0f);
             int color = ratio > 0.60f ? 0xFF55FF55 : (ratio > 0.25f ? 0xFFFFFF55 : 0xFFFF5555);
-            int estW = String.valueOf(pct).length() * 4 + 3;
-            int drawX = alignMode > 0 ? anchorX : (alignMode == 0 ? anchorX - estW / 2 : anchorX - estW);
-            com.lockjinns.core.render.NumberRenderer.drawTinyPercentLeftAligned(graphics, drawX, tinyY, pct, color);
+            if ("PERCENTAGE".equals(mode)) {
+                int pct = Math.round(ratio * 100.0f);
+                int estW = String.valueOf(pct).length() * 4 + 3;
+                int drawX = alignMode > 0 ? anchorX : (alignMode == 0 ? anchorX - estW / 2 : anchorX - estW);
+                com.lockjinns.core.render.NumberRenderer.drawTinyPercentLeftAligned(graphics, drawX, tinyY, pct, color);
+            } else {
+                int estW = (String.valueOf(remaining).length() + 1 + String.valueOf(max).length()) * 4 - 1;
+                int drawX = alignMode > 0 ? anchorX : (alignMode == 0 ? anchorX - estW / 2 : anchorX - estW);
+                com.lockjinns.core.render.NumberRenderer.drawTinyFraction(graphics, drawX + estW, tinyY - 2, remaining, max, color);
+            }
         } else if (onHand.is(net.minecraft.world.item.Items.TOTEM_OF_UNDYING)) {
-            int total = 0;
-            Inventory inv = player.getInventory();
-            for (int i = 0; i < inv.getContainerSize(); i++) {
-                ItemStack s = inv.getItem(i);
-                if (s.is(net.minecraft.world.item.Items.TOTEM_OF_UNDYING)) total += s.getCount();
-            }
-            if (player.getOffhandItem().is(net.minecraft.world.item.Items.TOTEM_OF_UNDYING)) {
-                total += player.getOffhandItem().getCount();
-            }
-            int count = Math.max(1, total);
+            int count = countTotalTotems(player);
             int estW = (String.valueOf(count).length() + 1) * 4 - 1;
             int drawX = alignMode > 0 ? anchorX : (alignMode == 0 ? anchorX - estW / 2 : anchorX - estW);
             com.lockjinns.core.render.NumberRenderer.drawTinyMultiplierLeftAligned(graphics, drawX, tinyY, count, 0xFFFFFFFF);

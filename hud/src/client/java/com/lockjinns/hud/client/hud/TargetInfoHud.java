@@ -66,6 +66,7 @@ public class TargetInfoHud {
     private static final Map<java.util.UUID, String> OWNER_NAME_CACHE = new HashMap<>();
     private static boolean moddedGuiLayoutsLoaded = false;
     private static String loadedContainerCacheContext = "";
+    private static BlockPos pendingContainerPos = null;
     private static String pendingContainerKey = null;
     private static String pendingConnectedKey = null;
     private static String pendingBlockId = null;
@@ -184,12 +185,24 @@ public class TargetInfoHud {
         }
     }
 
-    public static void onPlayerPlacedBlock(ClientLevel level, BlockPos pos) {
+    public static void onPlayerPlacedBlock(ClientLevel level, BlockPos pos, ItemStack placedStack) {
         if (level == null || pos == null) return;
         ensureContainerCacheLoaded(Minecraft.getInstance());
         String key = level.dimension().identifier() + "|" + pos.asLong();
         PLACED_CONTAINER_BLOCKS.add(key);
-        OPENED_CONTAINER_CACHE.putIfAbsent(key, List.of());
+
+        List<ItemStack> initialItems = List.of();
+        if (!placedStack.isEmpty()) {
+            var containerComp = placedStack.get(net.minecraft.core.component.DataComponents.CONTAINER);
+            if (containerComp != null) {
+                net.minecraft.core.NonNullList<ItemStack> slots = net.minecraft.core.NonNullList.withSize(27, ItemStack.EMPTY);
+                containerComp.copyInto(slots);
+                initialItems = new ArrayList<>(slots);
+            }
+        }
+        OPENED_CONTAINER_CACHE.put(key, initialItems);
+        markContainerCacheDirty();
+        JadeCompat.invalidateBlock(pos);
     }
     private static boolean mainCameraFieldChecked = false;
 
@@ -311,6 +324,7 @@ public class TargetInfoHud {
         if (level == null || pos == null) return;
         BlockState state = level.getBlockState(pos);
         String dim = level.dimension().identifier().toString();
+        pendingContainerPos = pos.immutable();
         pendingContainerKey = dim + "|" + pos.asLong();
         pendingConnectedKey = null;
         pendingBlockId = BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString();
@@ -321,6 +335,7 @@ public class TargetInfoHud {
             pendingConnectedKey = dim + "|" + pos.relative(connectedDir).asLong();
         }
         pendingContainerTimestampMs = System.currentTimeMillis();
+        JadeCompat.invalidateBlock(pos);
     }
 
     public static void tickCache(Minecraft mc) {
@@ -331,6 +346,7 @@ public class TargetInfoHud {
         var menu = mc.player.containerMenu;
         if (menu instanceof net.minecraft.world.inventory.InventoryMenu) {
             if (System.currentTimeMillis() - pendingContainerTimestampMs > 2500L) {
+                pendingContainerPos = null;
                 pendingContainerKey = null;
                 pendingConnectedKey = null;
                 pendingBlockId = null;
@@ -372,6 +388,9 @@ public class TargetInfoHud {
         }
         if (changed) {
             markContainerCacheDirty();
+            if (pendingContainerPos != null) {
+                JadeCompat.invalidateBlock(pendingContainerPos);
+            }
         }
     }
 
@@ -2580,7 +2599,7 @@ public class TargetInfoHud {
             long started = TRIAL_SPAWNER_COOLDOWN_START_MS.computeIfAbsent(key, _ -> now);
             int elapsedTicks = (int) ((now - started) / 50L);
             int estRemaining = Math.max(0, 36000 - elapsedTicks);
-            lines.add(Component.literal("Cooldown: ~" + formatEffectTicks(estRemaining))
+            lines.add(Component.literal("Cooldown: " + formatEffectTicks(estRemaining))
                     .withStyle(ChatFormatting.GOLD));
         }
         return lines;
@@ -2840,7 +2859,7 @@ public class TargetInfoHud {
             long started = CLIENT_CURING_START_MS.computeIfAbsent(living.getUUID(), _ -> now);
             int elapsedTicks = (int) ((now - started) / 50L);
             int estRemaining = Math.max(0, 4800 - elapsedTicks);
-            return List.of(Component.literal("Curing: ~" + formatEffectTicks(estRemaining))
+            return List.of(Component.literal("Curing: " + formatEffectTicks(estRemaining))
                     .withStyle(ChatFormatting.GOLD));
         }
         List<Component> lines = new ArrayList<>(3);
@@ -2875,7 +2894,7 @@ public class TargetInfoHud {
                     int elapsedTicks = (int) ((now - seenAt) / 50L);
                     int estRemaining = Math.max(0, 24000 - elapsedTicks);
                     int pct = Mth.clamp(Math.round((elapsedTicks / 24000.0f) * 100.0f), 0, 99);
-                    lines.add(Component.literal("Baby Growth: ~" + pct + "% (~" + formatEffectTicks(estRemaining) + ")")
+                    lines.add(Component.literal("Baby Growth: " + pct + "% (" + formatEffectTicks(estRemaining) + ")")
                             .withStyle(ChatFormatting.AQUA));
                 } else {
                     CLIENT_BABY_SEEN_MS.remove(living.getUUID());
@@ -3449,20 +3468,13 @@ public class TargetInfoHud {
 
     private static void drawScaledItem(GuiGraphicsExtractor graphics, ItemStack stack, int x, int y, float scale) {
         if (stack.isEmpty()) return;
-        org.joml.Matrix3x2f mat = graphics.pose();
-        float worldScaleX = mat.m00();
-        float worldScaleY = mat.m11();
-        int screenX = Math.round(mat.m20() + x * worldScaleX);
-        int screenY = Math.round(mat.m21() + y * worldScaleY);
-        float totalScaleX = worldScaleX * scale;
-        float totalScaleY = worldScaleY * scale;
-
-        graphics.pose().pushMatrix();
-        graphics.pose().identity();
-        graphics.pose().translate((float) screenX, (float) screenY);
-        if (Math.abs(totalScaleX - 1.0f) > 0.001f || Math.abs(totalScaleY - 1.0f) > 0.001f) {
-            graphics.pose().scale(totalScaleX, totalScaleY);
+        if (Math.abs(scale - 1.0f) <= 0.001f) {
+            graphics.item(stack, x, y);
+            return;
         }
+        graphics.pose().pushMatrix();
+        graphics.pose().translate((float) x, (float) y);
+        graphics.pose().scale(scale, scale);
         graphics.item(stack, 0, 0);
         graphics.pose().popMatrix();
     }

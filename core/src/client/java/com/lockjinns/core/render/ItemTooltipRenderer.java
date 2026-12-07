@@ -68,13 +68,14 @@ public final class ItemTooltipRenderer {
         String whenAppliedHeader = Component.translatable("potion.whenDrank").getString();
         String maxAbsorptionName = Component.translatable("attribute.name.max_absorption").getString();
 
+        boolean keepEffectLinesForOminousBottle = stack.has(DataComponents.OMINOUS_BOTTLE_AMPLIFIER);
         List<Component> extra = new ArrayList<>();
         if (vanillaLines.size() > 1) {
             appendFilteredLines(
                     vanillaLines.subList(1, vanillaLines.size()),
                     extra,
                     suppressContainerText,
-                    hideItemEffects,
+                    hideItemEffects && !keepEffectLinesForOminousBottle,
                     useWhenAppliedForAbsorption,
                     whenAppliedHeader,
                     maxAbsorptionName
