@@ -4,6 +4,7 @@ import com.google.gson.Gson;
 import com.lockjinns.core.config.BaseConfigScreen;
 import com.lockjinns.core.config.LockConfigRegistry;
 import com.lockjinns.inventory.client.LockInventoryClient;
+import com.lockjinns.inventory.client.handler.AutoRefillHandler;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -263,6 +264,115 @@ public class InventoryConfigScreen extends BaseConfigScreen {
                 () -> DEFAULTS.elytraQuickswapEnabled
         ));
         outGroups.add(quickswap);
+
+        ConfigGroup autoRefill = new ConfigGroup("Auto Refill");
+        autoRefill.add(screen.toggle(
+                "Auto Refill",
+                "Automatically refills depleted hotbar and offhand slots from matching items in your main inventory",
+                () -> cfg.autoRefillEnabled,
+                v -> cfg.autoRefillEnabled = v,
+                () -> DEFAULTS.autoRefillEnabled
+        ));
+        autoRefill.add(screen.toggle(
+                "Refill Dropped Items",
+                "Also refill hotbar and offhand slots when throwing items out with your Drop key",
+                () -> cfg.autoRefillDroppedItems,
+                v -> cfg.autoRefillDroppedItems = v,
+                () -> DEFAULTS.autoRefillDroppedItems
+        ).dependsOn(() -> cfg.autoRefillEnabled));
+        autoRefill.add(screen.intSlider(
+                "Stack Refill Threshold",
+                "Refill stackable items when remaining count reaches or drops below this number (0 = refill when empty)",
+                0,
+                () -> 63,
+                " items",
+                () -> cfg.autoRefillStackThreshold,
+                v -> cfg.autoRefillStackThreshold = v,
+                () -> DEFAULTS.autoRefillStackThreshold
+        ).dependsOn(() -> cfg.autoRefillEnabled));
+        autoRefill.add(screen.toggle(
+                "Refill Gear Before Breaking",
+                "Automatically swaps damaged armor, tools, and weapons with a healthier replacement from your inventory before they break",
+                () -> cfg.autoRefillBeforeBreak,
+                v -> cfg.autoRefillBeforeBreak = v,
+                () -> DEFAULTS.autoRefillBeforeBreak
+        ).dependsOn(() -> cfg.autoRefillEnabled));
+        autoRefill.add(screen.intSlider(
+                "Damage Refill Threshold",
+                "Remaining durability threshold at or below which armor and tools are replaced before breaking",
+                1,
+                () -> 100,
+                cfg.autoRefillDamagePercentage ? "%" : " pts",
+                () -> cfg.autoRefillDamageThreshold,
+                v -> cfg.autoRefillDamageThreshold = v,
+                () -> DEFAULTS.autoRefillDamageThreshold
+        ).dependsOn(() -> cfg.autoRefillEnabled && cfg.autoRefillBeforeBreak));
+        autoRefill.add(screen.modeSwitch(
+                "Damage Threshold Units",
+                "Measure the pre-break durability threshold in percentage (%) or absolute durability points",
+                "Percentage (%)",
+                "Durability Points",
+                () -> cfg.autoRefillDamagePercentage,
+                v -> cfg.autoRefillDamagePercentage = v,
+                () -> DEFAULTS.autoRefillDamagePercentage
+        ).dependsOn(() -> cfg.autoRefillEnabled && cfg.autoRefillBeforeBreak));
+        autoRefill.add(screen.toggle(
+                "Allow Unenchanted Gear to Break",
+                "Skip pre-break replacement for unenchanted armor and tools so they break normally",
+                () -> cfg.autoRefillAllowUnenchantedBreak,
+                v -> cfg.autoRefillAllowUnenchantedBreak = v,
+                () -> DEFAULTS.autoRefillAllowUnenchantedBreak
+        ).dependsOn(() -> cfg.autoRefillEnabled && cfg.autoRefillBeforeBreak));
+        autoRefill.add(screen.toggle(
+                "Allow Tier & Below to Break",
+                "Skip pre-break replacement for armor and tools at or below the selected material tier",
+                () -> cfg.autoRefillAllowTierBreak,
+                v -> cfg.autoRefillAllowTierBreak = v,
+                () -> DEFAULTS.autoRefillAllowTierBreak
+        ).dependsOn(() -> cfg.autoRefillEnabled && cfg.autoRefillBeforeBreak));
+        autoRefill.add(screen.enumCycle(
+                "Max Breakable Tier",
+                "Highest gear tier allowed to break without pre-break refill (e.g., Gold allows Gold, Iron, Copper, Stone, and Wood/Leather to break)",
+                InventoryConfig.BreakableGearTier.values(),
+                InventoryConfig.BreakableGearTier::getDisplayName,
+                () -> cfg.autoRefillMaxBreakTier,
+                v -> cfg.autoRefillMaxBreakTier = v,
+                () -> DEFAULTS.autoRefillMaxBreakTier
+        ).dependsOn(() -> cfg.autoRefillEnabled && cfg.autoRefillBeforeBreak && cfg.autoRefillAllowTierBreak));
+        autoRefill.add(screen.toggle(
+                "Refill Loyalty Equipment",
+                "Allow throwing a Loyalty-enchanted Trident to refill that slot from your inventory before it returns",
+                () -> cfg.autoRefillAllowLoyalty,
+                v -> cfg.autoRefillAllowLoyalty = v,
+                () -> DEFAULTS.autoRefillAllowLoyalty
+        ).dependsOn(() -> cfg.autoRefillEnabled));
+        autoRefill.add(screen.toggle(
+                "Refill Food With Any Food",
+                "When a food stack runs out and no identical food is available, refill with another edible food from your inventory",
+                () -> cfg.autoRefillAnyFood,
+                v -> cfg.autoRefillAnyFood = v,
+                () -> DEFAULTS.autoRefillAnyFood
+        ).dependsOn(() -> cfg.autoRefillEnabled));
+        autoRefill.add(screen.modeSwitch(
+                "Food Refill Priority",
+                "Choose whether 'Refill Food With Any Food' prefers higher-hunger or lower-hunger foods first",
+                "Higher Hunger First",
+                "Lower Hunger First",
+                () -> cfg.autoRefillFoodHigherHungerFirst,
+                v -> cfg.autoRefillFoodHigherHungerFirst = v,
+                () -> DEFAULTS.autoRefillFoodHigherHungerFirst
+        ).dependsOn(() -> cfg.autoRefillEnabled && cfg.autoRefillAnyFood));
+        autoRefill.add(screen.tagList(
+                "Refill Blacklist",
+                "Items, #namespace:tag, or item[component=value] entries excluded from Auto Refill",
+                "item, #tag, or item[nbt]",
+                () -> cfg.autoRefillBlacklist,
+                AutoRefillHandler::getAllBlacklistSuggestions,
+                AutoRefillHandler::isValidBlacklistEntry,
+                null,
+                () -> DEFAULTS.autoRefillBlacklist
+        ).dependsOn(() -> cfg.autoRefillEnabled));
+        outGroups.add(autoRefill);
     }
 
     @Override

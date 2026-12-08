@@ -3,6 +3,7 @@ package com.lockjinns.inventory.client;
 import com.lockjinns.core.config.LockConfigRegistry;
 import com.lockjinns.inventory.client.config.InventoryConfig;
 import com.lockjinns.inventory.client.config.InventoryConfigScreen;
+import com.lockjinns.inventory.client.handler.AutoRefillHandler;
 import com.lockjinns.inventory.client.handler.ElytraQuickswapHandler;
 import com.lockjinns.inventory.client.handler.SlotCyclerHandler;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -78,6 +79,7 @@ public class LockInventoryClient implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             SlotCyclerHandler.tick(mc);
             ElytraQuickswapHandler.tick(mc);
+            AutoRefillHandler.tick(mc);
         });
         HudElementRegistry.replaceElement(VanillaHudElements.HOTBAR, original -> (graphics, tickCounter) -> {
             float liftY = SlotCyclerHandler.getMainHotbarLiftY();

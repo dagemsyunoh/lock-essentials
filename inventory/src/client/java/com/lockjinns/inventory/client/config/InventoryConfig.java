@@ -43,6 +43,23 @@ public class InventoryConfig {
     // ==========================================
     public boolean elytraQuickswapEnabled = true;
 
+    // ==========================================
+    // 4. Hotbar & Offhand Auto Refill
+    // ==========================================
+    public boolean autoRefillEnabled = true;
+    public boolean autoRefillDroppedItems = false;
+    public int autoRefillStackThreshold = 0; // 0 = refill when empty, 1..63 = refill at or below count
+    public boolean autoRefillBeforeBreak = true;
+    public int autoRefillDamageThreshold = 10; // 1..100
+    public boolean autoRefillDamagePercentage = false; // false = Durability Points, true = Percentage (%)
+    public boolean autoRefillAllowUnenchantedBreak = false;
+    public boolean autoRefillAllowTierBreak = false;
+    public BreakableGearTier autoRefillMaxBreakTier = BreakableGearTier.GOLD;
+    public boolean autoRefillAllowLoyalty = false;
+    public boolean autoRefillAnyFood = false;
+    public boolean autoRefillFoodHigherHungerFirst = true; // true = Higher hunger first, false = Lower hunger first
+    public java.util.List<String> autoRefillBlacklist = new java.util.ArrayList<>();
+
     public static void load() {
         if (Files.exists(CONFIG_PATH)) {
             try {
@@ -64,12 +81,52 @@ public class InventoryConfig {
                     if (!rawJson.contains("\"elytraQuickswapEnabled\"")) {
                         loaded.elytraQuickswapEnabled = true;
                     }
+                    if (!rawJson.contains("\"autoRefillEnabled\"")) {
+                        loaded.autoRefillEnabled = true;
+                        loaded.autoRefillDroppedItems = false;
+                        loaded.autoRefillStackThreshold = 0;
+                        loaded.autoRefillBeforeBreak = true;
+                        loaded.autoRefillDamageThreshold = 10;
+                        loaded.autoRefillDamagePercentage = false;
+                        loaded.autoRefillAllowUnenchantedBreak = false;
+                        loaded.autoRefillAllowTierBreak = false;
+                        loaded.autoRefillMaxBreakTier = BreakableGearTier.GOLD;
+                        loaded.autoRefillAllowLoyalty = false;
+                        loaded.autoRefillAnyFood = false;
+                        loaded.autoRefillFoodHigherHungerFirst = true;
+                    }
+                    if (loaded.autoRefillMaxBreakTier == null) {
+                        loaded.autoRefillMaxBreakTier = BreakableGearTier.GOLD;
+                    }
+                    if (loaded.autoRefillBlacklist == null) {
+                        loaded.autoRefillBlacklist = new java.util.ArrayList<>();
+                    }
                     INSTANCE = loaded;
                 }
             } catch (Exception ignored) {
             }
         }
         save();
+    }
+
+    public enum BreakableGearTier {
+        WOOD_LEATHER("Wood / Leather"),
+        STONE_CHAIN("Stone / Chainmail"),
+        COPPER("Copper"),
+        IRON("Iron"),
+        GOLD("Gold"),
+        DIAMOND("Diamond"),
+        NETHERITE("Netherite");
+
+        private final String displayName;
+
+        BreakableGearTier(String displayName) {
+            this.displayName = displayName;
+        }
+
+        public String getDisplayName() {
+            return this.displayName;
+        }
     }
 
     public static void save() {

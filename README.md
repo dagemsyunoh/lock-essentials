@@ -84,6 +84,11 @@ All HUD elements support customizable scaling, screen anchors, X/Y offsets, and 
   or stepping off a ledge) to automatically equip your highest-ranked **Elytra** (`Mending`, `Unbreaking`, remaining
   durability) and start gliding immediately, then automatically re-equip your highest-ranked **Chestplate** upon
   touching the ground or entering liquid (`N` toggles quickswapping on/off with an actionbar status indicator).
+* **Auto Refill:** Automatically replenishes depleted or low-count hotbar and offhand slots from your main inventory,
+  swaps damaged armor and tools before breaking with configurable durability thresholds (`%` or durability points),
+  unenchanted/material-tier break exceptions, Loyalty-enchanted gear protection, optional dropped-item refill, any-food
+  fallback with higher/lower hunger priority, and a searchable blacklist supporting `namespace:item`, `#namespace:tag`,
+  and `item[component=value]` NBT predicates.
 * **Tooltip Previews:** Enhanced inventory item tooltips displaying visual food drumsticks, saturation overlays,
   absorption/heal/damage hearts, and clean item formatting across both hovered inventory items and scroll-selected
   container popups, alongside 9-column beveled container-tinted slot grids and color-coded capacity fill bars for

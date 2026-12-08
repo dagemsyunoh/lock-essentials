@@ -34,6 +34,7 @@ public abstract class BaseConfigScreen extends Screen {
     private String searchQuery = "";
     private KeyMapping rebindingKey = null;
     private Button rebindingButton = null;
+    private TagListEntry activeTagEntry = null;
 
     protected BaseConfigScreen(Component title, Screen parent) {
         super(title);
@@ -115,6 +116,7 @@ public abstract class BaseConfigScreen extends Screen {
 
     @Override
     protected void init() {
+        this.activeTagEntry = null;
         buildGroups();
         this.groups.sort((a, b) -> {
             boolean coreA = "Lock's Core".equals(a.moduleName);
@@ -262,6 +264,19 @@ public abstract class BaseConfigScreen extends Screen {
         return new ActionEntry(title, desc, buttonLabel, onClick);
     }
 
+    public TagListEntry tagList(
+            String title,
+            String desc,
+            String placeholder,
+            Supplier<List<String>> listGetter,
+            Supplier<List<String>> suggestionsSupplier,
+            Predicate<String> validator,
+            Runnable onChanged,
+            Supplier<List<String>> defaultGetter
+    ) {
+        return new TagListEntry(title, desc, placeholder, listGetter, suggestionsSupplier, validator, onChanged, defaultGetter);
+    }
+
     public KeybindEntry keybind(String title, String desc, KeyMapping key) {
         return new KeybindEntry(title, desc, key);
     }
@@ -283,13 +298,39 @@ public abstract class BaseConfigScreen extends Screen {
             this.rebindingButton = null;
             return true;
         }
+        if (this.activeTagEntry != null && this.activeTagEntry.handleDropdownKey(event.key())) {
+            return true;
+        }
         return super.keyPressed(event);
+    }
+
+    @Override
+    public boolean mouseClicked(net.minecraft.client.input.@NonNull MouseButtonEvent event, boolean doubleClick) {
+        if (this.activeTagEntry != null && this.activeTagEntry.handleDropdownClick(event.x(), event.y(), event.button())) {
+            return true;
+        }
+        boolean handled = super.mouseClicked(event, doubleClick);
+        if (!handled && this.activeTagEntry != null && !this.activeTagEntry.isMouseOverInputOrDropdown(event.x(), event.y())) {
+            this.activeTagEntry.dismissDropdown();
+        }
+        return handled;
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (this.activeTagEntry != null && this.activeTagEntry.handleDropdownScroll(mouseX, mouseY, scrollY)) {
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, scrollX, scrollY);
     }
 
     @Override
     public void extractRenderState(@NonNull GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         super.extractRenderState(graphics, mouseX, mouseY, partialTick);
         graphics.centeredText(this.font, this.title, this.width / 2, 8, 0xFFFFFFFF);
+        if (this.activeTagEntry != null) {
+            this.activeTagEntry.renderDropdownOverlay(graphics, mouseX, mouseY);
+        }
     }
 
     @Override
@@ -309,6 +350,7 @@ public abstract class BaseConfigScreen extends Screen {
 
     public void rebuildList() {
         if (this.list == null) return;
+        this.activeTagEntry = null;
         double prevScroll = this.list.scrollAmount();
         this.list.clearAllEntries();
         String q = this.searchQuery.trim().toLowerCase(Locale.ROOT);
@@ -322,7 +364,7 @@ public abstract class BaseConfigScreen extends Screen {
             }
 
             if (group.moduleName != null && !group.moduleName.isEmpty()) {
-                boolean isCollapsed = q.isEmpty() && collapsedModules.contains(group.moduleName);
+                boolean isCollapsed = collapsedModules.contains(group.moduleName);
                 if (!group.moduleName.equals(currentModule)) {
                     currentModule = group.moduleName;
                     String targetModule = currentModule;
@@ -338,7 +380,7 @@ public abstract class BaseConfigScreen extends Screen {
             }
 
             String groupKey = (group.moduleName != null ? group.moduleName : "") + "::" + group.title;
-            boolean groupCollapsed = group.collapsible && q.isEmpty() && collapsedGroups.contains(groupKey);
+            boolean groupCollapsed = group.collapsible && collapsedGroups.contains(groupKey);
             this.list.addConfigEntry(new CategoryHeaderEntry(
                     group.title,
                     group.collapsible,
@@ -350,6 +392,9 @@ public abstract class BaseConfigScreen extends Screen {
             }
             for (ConfigEntry matchedEntry : matchedEntries) {
                 this.list.addConfigEntry(matchedEntry);
+                if (matchedEntry instanceof TagListEntry tagEntry) {
+                    tagEntry.appendItemRows(this.list);
+                }
             }
         }
         this.list.setScrollAmount(prevScroll);
@@ -854,6 +899,485 @@ public abstract class BaseConfigScreen extends Screen {
         @Override
         public @NonNull List children() {
             return List.of(this.button);
+        }
+    }
+
+    private static class BlacklistChipEntry extends ConfigEntry {
+        private final String entryLabel;
+        private final BooleanSupplier activeSupplier;
+        private final Button removeBtn;
+
+        BlacklistChipEntry(String entryLabel, BooleanSupplier activeSupplier, Runnable onRemove) {
+            super(entryLabel, "");
+            this.entryLabel = entryLabel;
+            this.activeSupplier = activeSupplier;
+            this.removeBtn = Button.builder(Component.literal("×").withStyle(ChatFormatting.RED), _ -> onRemove.run())
+                    .bounds(0, 0, 20, 20)
+                    .build();
+        }
+
+        @Override
+        public void extractContent(@NonNull GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean isHovered, float partialTick) {
+            Font font = Minecraft.getInstance().font;
+            int x = this.getX();
+            int y = this.getY();
+            int width = this.getWidth();
+            boolean active = this.activeSupplier.getAsBoolean();
+
+            graphics.fill(x + 12, y + 2, x + width - 26, y + 22, active ? 0x661E293B : 0x44111827);
+            int accentColor = this.entryLabel.startsWith("#") ? 0xFF38BDF8 : 0xFF94A3B8;
+            graphics.fill(x + 12, y + 2, x + 14, y + 22, active ? accentColor : 0xFF4B5563);
+
+            int textColor = !active ? 0xFF6B7280 : (this.entryLabel.startsWith("#") ? 0xFF38BDF8 : 0xFFF1F5F9);
+            String trimmed = font.plainSubstrByWidth(this.entryLabel, Math.max(20, width - 48));
+            graphics.text(font, trimmed, x + 19, y + 8, textColor, false);
+
+            this.removeBtn.active = active;
+            renderWidgetAt(this.removeBtn, x + width - 22, y + 2, graphics, mouseX, mouseY, partialTick);
+        }
+
+        @Override
+        public @NonNull List children() {
+            return List.of(this.removeBtn);
+        }
+    }
+
+    public class TagListEntry extends ConfigEntry {
+        private static final int MAX_VISIBLE_SUGGESTIONS = 6;
+        private final Supplier<List<String>> listGetter;
+        private final Supplier<List<String>> suggestionsSupplier;
+        private final Predicate<String> validator;
+        private final Runnable onChanged;
+        private final Supplier<List<String>> defaultGetter;
+        private final EditBox inputBox;
+        private final Button addBtn;
+        private final Button resetBtn;
+        private final AbstractButton[] suggestionButtons = new AbstractButton[MAX_VISIBLE_SUGGESTIONS];
+        private final List<String> filteredSuggestions = new ArrayList<>();
+        private int selectedSuggestionIndex = 0;
+        private int suggestionScrollOffset = 0;
+        private int dropdownX = 0;
+        private int dropdownY = 0;
+
+        public TagListEntry(
+                String title,
+                String desc,
+                String placeholder,
+                Supplier<List<String>> listGetter,
+                Supplier<List<String>> suggestionsSupplier,
+                Predicate<String> validator,
+                Runnable onChanged,
+                Supplier<List<String>> defaultGetter
+        ) {
+            super(title, desc);
+            this.listGetter = listGetter;
+            this.suggestionsSupplier = suggestionsSupplier;
+            this.validator = validator != null ? validator : s -> !s.isEmpty();
+            this.onChanged = onChanged;
+            this.defaultGetter = defaultGetter;
+
+            Font font = Minecraft.getInstance().font;
+            this.inputBox = new EditBox(font, 0, 0, 128, 18, Component.literal(title));
+            this.inputBox.setMaxLength(160);
+            this.inputBox.setHint(Component.literal(placeholder).withStyle(ChatFormatting.DARK_GRAY));
+            this.inputBox.setResponder(raw -> {
+                updateFilteredSuggestions(raw);
+                if (!this.filteredSuggestions.isEmpty()) {
+                    BaseConfigScreen.this.activeTagEntry = this;
+                }
+            });
+
+            this.addBtn = Button.builder(Component.literal("+"), _ -> commitCurrentInput())
+                    .bounds(0, 0, 20, 20)
+                    .build();
+
+            this.resetBtn = Button.builder(Component.literal("↺"), _ -> {
+                List<String> target = this.listGetter.get();
+                target.clear();
+                target.addAll(this.defaultGetter.get());
+                this.inputBox.setValue("");
+                dismissDropdown();
+                if (this.onChanged != null) this.onChanged.run();
+                notifyScreenChanged();
+            }).bounds(0, 0, 18, 20).build();
+
+            for (int i = 0; i < this.suggestionButtons.length; i++) {
+                this.suggestionButtons[i] = BaseConfigScreen.this.addRenderableWidget(createSuggestionButton(i));
+            }
+        }
+
+        private static String normalizeIdOrTag(String raw) {
+            if (raw == null) return "";
+            String trimmed = raw.trim();
+            if (trimmed.isEmpty()) return "";
+            int bracketIdx = trimmed.indexOf('[');
+            String basePart = (bracketIdx >= 0 ? trimmed.substring(0, bracketIdx) : trimmed).trim().toLowerCase(Locale.ROOT);
+            String nbtPart = bracketIdx >= 0 ? trimmed.substring(bracketIdx).trim() : "";
+            if (basePart.isEmpty()) return "";
+            boolean isTag = basePart.startsWith("#");
+            String body = isTag ? basePart.substring(1).trim() : basePart;
+            if (body.isEmpty()) return "";
+            if (!body.contains(":")) {
+                body = "minecraft:" + body;
+            }
+            return (isTag ? "#" : "") + body + nbtPart;
+        }
+
+        private AbstractButton createSuggestionButton(int slotIdx) {
+            AbstractButton btn = new AbstractButton(0, 0, 160, 14, Component.empty()) {
+                @Override
+                public void onPress(@NonNull InputWithModifiers modifiers) {
+                    int actualIdx = TagListEntry.this.suggestionScrollOffset + slotIdx;
+                    if (actualIdx >= 0 && actualIdx < TagListEntry.this.filteredSuggestions.size()) {
+                        selectSuggestion(TagListEntry.this.filteredSuggestions.get(actualIdx));
+                    }
+                }
+
+                @Override
+                protected void extractContents(@NonNull GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+                    // Visuals are drawn on top in renderDropdownOverlay
+                }
+
+                @Override
+                protected void updateWidgetNarration(@NonNull NarrationElementOutput output) {
+                    this.defaultButtonNarrationText(output);
+                }
+            };
+            btn.visible = false;
+            btn.active = false;
+            return btn;
+        }
+
+        private void dismissDropdown() {
+            this.filteredSuggestions.clear();
+            this.selectedSuggestionIndex = 0;
+            this.suggestionScrollOffset = 0;
+            for (AbstractButton btn : this.suggestionButtons) {
+                if (btn != null) {
+                    btn.visible = false;
+                    btn.active = false;
+                }
+            }
+            if (BaseConfigScreen.this.activeTagEntry == this) {
+                BaseConfigScreen.this.activeTagEntry = null;
+            }
+        }
+
+        private boolean isMouseOverInputOrDropdown(double mx, double my) {
+            if (this.inputBox.isMouseOver(mx, my)) return true;
+            for (AbstractButton btn : this.suggestionButtons) {
+                if (btn != null && btn.visible && btn.isMouseOver(mx, my)) return true;
+            }
+            return false;
+        }
+
+        private void commitCurrentInput() {
+            addEntryValue(this.inputBox.getValue());
+        }
+
+        private boolean isValidCandidate(String raw) {
+            String normalized = normalizeIdOrTag(raw);
+            return !normalized.isEmpty() && this.validator.test(normalized);
+        }
+
+        private void addEntryValue(String raw) {
+            String normalized = normalizeIdOrTag(raw);
+            if (normalized.isEmpty() || !this.validator.test(normalized)) {
+                return;
+            }
+            List<String> target = this.listGetter.get();
+            if (!target.contains(normalized)) {
+                target.add(normalized);
+                if (this.onChanged != null) this.onChanged.run();
+            }
+            this.inputBox.setValue("");
+            this.filteredSuggestions.clear();
+            BaseConfigScreen.this.activeTagEntry = null;
+            notifyScreenChanged();
+        }
+
+        private void updateFilteredSuggestions(String raw) {
+            this.filteredSuggestions.clear();
+            this.selectedSuggestionIndex = 0;
+            this.suggestionScrollOffset = 0;
+            if (!this.isDependencyActive()) return;
+            String trimmedRaw = raw == null ? "" : raw.trim();
+            if (trimmedRaw.isEmpty()) return;
+
+            int bracketIdx = trimmedRaw.indexOf('[');
+            if (bracketIdx > 0 && !trimmedRaw.contains("]")) {
+                String baseItem = normalizeIdOrTag(trimmedRaw.substring(0, bracketIdx));
+                String compQuery = trimmedRaw.substring(bracketIdx + 1).toLowerCase(Locale.ROOT);
+                if (!compQuery.contains("=") && !compQuery.contains(",")) {
+                    String compNoNs = compQuery.startsWith("minecraft:") ? compQuery.substring("minecraft:".length()) : compQuery;
+                    for (net.minecraft.resources.Identifier compId : net.minecraft.core.registries.BuiltInRegistries.DATA_COMPONENT_TYPE.keySet()) {
+                        String fullComp = compId.toString();
+                        String shortComp = compId.getPath();
+                        if (fullComp.startsWith(compQuery) || shortComp.startsWith(compNoNs)) {
+                            this.filteredSuggestions.add(baseItem + "[" + shortComp + "=");
+                        }
+                    }
+                    Collections.sort(this.filteredSuggestions);
+                }
+                return;
+            }
+
+            String q = trimmedRaw.toLowerCase(Locale.ROOT);
+            String qNoHash = q.startsWith("#") ? q.substring(1) : q;
+            List<String> existing = this.listGetter.get();
+            List<String> all = this.suggestionsSupplier.get();
+
+            List<String> prefixMatches = new ArrayList<>();
+            List<String> containsMatches = new ArrayList<>();
+            for (String candidate : all) {
+                if (existing.contains(candidate)) continue;
+                String lower = candidate.toLowerCase(Locale.ROOT);
+                String lowerNoHash = lower.startsWith("#") ? lower.substring(1) : lower;
+                if (q.startsWith("#") && !lower.startsWith("#")) continue;
+                if (lower.startsWith(q) || lowerNoHash.startsWith(qNoHash)) {
+                    prefixMatches.add(candidate);
+                } else if (lower.contains(qNoHash)) {
+                    containsMatches.add(candidate);
+                }
+            }
+            this.filteredSuggestions.addAll(prefixMatches);
+            this.filteredSuggestions.addAll(containsMatches);
+        }
+
+        private void appendItemRows(ConfigListWidget targetList) {
+            List<String> items = this.listGetter.get();
+            for (int i = 0; i < items.size(); i++) {
+                final int idx = i;
+                String label = items.get(i);
+                targetList.addConfigEntry(new BlacklistChipEntry(label, this::isDependencyActive, () -> {
+                    List<String> current = this.listGetter.get();
+                    if (idx < current.size()) {
+                        current.remove(idx);
+                        if (this.onChanged != null) this.onChanged.run();
+                        updateFilteredSuggestions(this.inputBox.getValue());
+                        notifyScreenChanged();
+                    }
+                }));
+            }
+        }
+
+        private void selectSuggestion(String chosen) {
+            if (chosen.endsWith("=")) {
+                this.inputBox.setValue(chosen);
+                this.inputBox.setFocused(true);
+                updateFilteredSuggestions(chosen);
+                BaseConfigScreen.this.activeTagEntry = this;
+            } else {
+                addEntryValue(chosen);
+            }
+        }
+
+        private void ensureSelectedSuggestionVisible() {
+            int total = this.filteredSuggestions.size();
+            if (total <= MAX_VISIBLE_SUGGESTIONS) {
+                this.suggestionScrollOffset = 0;
+                return;
+            }
+            if (this.selectedSuggestionIndex < this.suggestionScrollOffset) {
+                this.suggestionScrollOffset = this.selectedSuggestionIndex;
+            } else if (this.selectedSuggestionIndex >= this.suggestionScrollOffset + MAX_VISIBLE_SUGGESTIONS) {
+                this.suggestionScrollOffset = this.selectedSuggestionIndex - MAX_VISIBLE_SUGGESTIONS + 1;
+            }
+            this.suggestionScrollOffset = Mth.clamp(this.suggestionScrollOffset, 0, total - MAX_VISIBLE_SUGGESTIONS);
+        }
+
+        public boolean handleDropdownScroll(double mx, double my, double scrollY) {
+            if (!this.isDependencyActive() || this.filteredSuggestions.size() <= MAX_VISIBLE_SUGGESTIONS) {
+                return false;
+            }
+            int dropW = 160;
+            int dropH = MAX_VISIBLE_SUGGESTIONS * 14;
+            if (mx < this.dropdownX || mx > this.dropdownX + dropW || my < this.dropdownY || my > this.dropdownY + dropH) {
+                return false;
+            }
+            int maxOffset = this.filteredSuggestions.size() - MAX_VISIBLE_SUGGESTIONS;
+            int step = scrollY > 0 ? -1 : 1;
+            this.suggestionScrollOffset = Mth.clamp(this.suggestionScrollOffset + step, 0, maxOffset);
+            return true;
+        }
+
+        public boolean handleDropdownKey(int keyCode) {
+            if (!this.isDependencyActive() || this.filteredSuggestions.isEmpty()) {
+                return false;
+            }
+            if (keyCode == InputConstants.KEY_ESCAPE) {
+                dismissDropdown();
+                return true;
+            }
+            if (keyCode == InputConstants.KEY_DOWN) {
+                this.inputBox.setFocused(true);
+                this.selectedSuggestionIndex = (this.selectedSuggestionIndex + 1) % this.filteredSuggestions.size();
+                ensureSelectedSuggestionVisible();
+                return true;
+            }
+            if (keyCode == InputConstants.KEY_UP) {
+                this.inputBox.setFocused(true);
+                this.selectedSuggestionIndex = (this.selectedSuggestionIndex - 1 + this.filteredSuggestions.size()) % this.filteredSuggestions.size();
+                ensureSelectedSuggestionVisible();
+                return true;
+            }
+            if (keyCode == InputConstants.KEY_RETURN || keyCode == 335) {
+                int idx = Mth.clamp(this.selectedSuggestionIndex, 0, this.filteredSuggestions.size() - 1);
+                selectSuggestion(this.filteredSuggestions.get(idx));
+                return true;
+            }
+            if (keyCode == InputConstants.KEY_TAB) {
+                int idx = Mth.clamp(this.selectedSuggestionIndex, 0, this.filteredSuggestions.size() - 1);
+                this.inputBox.setValue(this.filteredSuggestions.get(idx));
+                this.inputBox.setFocused(true);
+                return true;
+            }
+            return false;
+        }
+
+        public boolean handleDropdownClick(double mx, double my, int button) {
+            if (button != 0 || !this.isDependencyActive() || this.filteredSuggestions.isEmpty()) {
+                return false;
+            }
+            int dropW = 160;
+            int visibleCount = Math.min(MAX_VISIBLE_SUGGESTIONS, this.filteredSuggestions.size());
+            for (int i = 0; i < visibleCount; i++) {
+                int actualIdx = this.suggestionScrollOffset + i;
+                if (actualIdx >= this.filteredSuggestions.size()) break;
+                int rowTop = this.dropdownY + (i * 14);
+                int rowBottom = rowTop + 14;
+                if (mx >= this.dropdownX && mx <= this.dropdownX + dropW && my >= rowTop && my <= rowBottom) {
+                    selectSuggestion(this.filteredSuggestions.get(actualIdx));
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        public void renderDropdownOverlay(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+            int total = this.filteredSuggestions.size();
+            boolean show = this.isDependencyActive() && total > 0;
+            int visibleCount = Math.min(MAX_VISIBLE_SUGGESTIONS, total);
+            this.suggestionScrollOffset = total > MAX_VISIBLE_SUGGESTIONS
+                    ? Mth.clamp(this.suggestionScrollOffset, 0, total - MAX_VISIBLE_SUGGESTIONS)
+                    : 0;
+
+            for (int i = 0; i < this.suggestionButtons.length; i++) {
+                AbstractButton btn = this.suggestionButtons[i];
+                if (btn == null) continue;
+                if (show && i < visibleCount) {
+                    btn.visible = true;
+                    btn.active = true;
+                    btn.setX(this.dropdownX);
+                    btn.setY(this.dropdownY + (i * 14));
+                } else {
+                    btn.visible = false;
+                    btn.active = false;
+                }
+            }
+            if (!show) {
+                return;
+            }
+
+            Font font = Minecraft.getInstance().font;
+            int dropW = 160;
+            boolean hasScrollbar = total > MAX_VISIBLE_SUGGESTIONS;
+            int textMaxW = hasScrollbar ? (dropW - 14) : (dropW - 10);
+            int cursorY = this.dropdownY;
+
+            for (int i = 0; i < visibleCount; i++) {
+                int actualIdx = this.suggestionScrollOffset + i;
+                String suggestion = this.filteredSuggestions.get(actualIdx);
+                int rowTop = cursorY;
+                int rowBottom = rowTop + 14;
+                boolean rowHover = mouseX >= this.dropdownX && mouseX <= this.dropdownX + dropW && mouseY >= rowTop && mouseY <= rowBottom;
+                if (rowHover) {
+                    this.selectedSuggestionIndex = actualIdx;
+                }
+                boolean highlighted = (actualIdx == this.selectedSuggestionIndex);
+                graphics.fill(this.dropdownX, rowTop, this.dropdownX + dropW, rowBottom, highlighted ? 0xF51E293B : 0xF0090D16);
+                graphics.fill(this.dropdownX, rowTop, this.dropdownX + 2, rowBottom, highlighted ? 0xFF7DD3FC : 0xFF38BDF8);
+                graphics.fill(this.dropdownX, rowBottom - 1, this.dropdownX + dropW, rowBottom, 0x4438BDF8);
+                String trimmed = font.plainSubstrByWidth(suggestion, textMaxW);
+                graphics.text(font, trimmed, this.dropdownX + 5, rowTop + 3, highlighted ? 0xFFFFFFFF : 0xFFE2E8F0, false);
+                cursorY += 14;
+            }
+
+            if (hasScrollbar) {
+                int totalH = visibleCount * 14;
+                int trackX = this.dropdownX + dropW - 4;
+                graphics.fill(trackX, this.dropdownY, trackX + 3, this.dropdownY + totalH, 0x660F172A);
+                int thumbH = Math.max(10, Math.round((visibleCount / (float) total) * totalH));
+                int maxScroll = total - visibleCount;
+                int thumbY = this.dropdownY + Math.round((this.suggestionScrollOffset / (float) maxScroll) * (totalH - thumbH));
+                graphics.fill(trackX, thumbY, trackX + 3, thumbY + thumbH, 0xCC38BDF8);
+            }
+        }
+
+        @Override
+        public boolean keyPressed(@NonNull KeyEvent event) {
+            if (this.inputBox.isFocused()) {
+                if (handleDropdownKey(event.key())) {
+                    return true;
+                }
+                if (event.key() == InputConstants.KEY_RETURN || event.key() == 335) {
+                    commitCurrentInput();
+                    return true;
+                }
+            }
+            return super.keyPressed(event);
+        }
+
+        @Override
+        public void extractContent(@NonNull GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean isHovered, float partialTick) {
+            Font font = Minecraft.getInstance().font;
+            int x = this.getX();
+            int y = this.getY();
+            int width = this.getWidth();
+            boolean active = this.isDependencyActive();
+
+            int controlsW = 172;
+            if (isHovered && active) {
+                graphics.fill(x, y, x + width, y + this.getHeight(), 0x22FFFFFF);
+            }
+            drawLeftLabel(graphics, font, x + 6, y + 2, width - controlsW - 18, isHovered, active);
+
+            int resetX = x + width - 22;
+            int addX = resetX - 22;
+            int inputX = addX - 130;
+
+            this.resetBtn.active = active && !this.listGetter.get().equals(this.defaultGetter.get());
+            this.addBtn.active = active && isValidCandidate(this.inputBox.getValue());
+            this.inputBox.setEditable(active);
+
+            renderWidgetAt(this.resetBtn, resetX, y + 3, graphics, mouseX, mouseY, partialTick);
+            renderWidgetAt(this.addBtn, addX, y + 3, graphics, mouseX, mouseY, partialTick);
+            renderWidgetAt(this.inputBox, inputX, y + 4, graphics, mouseX, mouseY, partialTick);
+
+            this.dropdownX = inputX;
+            int dropdownH = Math.min(MAX_VISIBLE_SUGGESTIONS, this.filteredSuggestions.size()) * 14;
+            int belowY = y + 23;
+            this.dropdownY = (belowY + dropdownH > BaseConfigScreen.this.height - 30)
+                    ? Math.max(46, y - dropdownH - 1)
+                    : belowY;
+            if (active && !this.filteredSuggestions.isEmpty()) {
+                BaseConfigScreen.this.activeTagEntry = this;
+            } else {
+                for (AbstractButton btn : this.suggestionButtons) {
+                    if (btn != null) {
+                        btn.visible = false;
+                        btn.active = false;
+                    }
+                }
+                if (BaseConfigScreen.this.activeTagEntry == this) {
+                    BaseConfigScreen.this.activeTagEntry = null;
+                }
+            }
+        }
+
+        @Override
+        public @NonNull List children() {
+            return List.of(this.inputBox, this.addBtn, this.resetBtn);
         }
     }
 
