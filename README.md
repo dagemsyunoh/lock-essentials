@@ -117,8 +117,8 @@ All HUD elements support customizable scaling, screen anchors, X/Y offsets, and 
 * **Freecam (`F4`):** Detaches your camera into smooth 3D or horizontal-plane free flight with base/sprint speed
   sliders, scroll-wheel speed adjustment, optional block/entity interaction lock, clean Spectator-style HUD (retaining
   only the crosshair, actionbar messages, and `lock-hud` Target/World Info cards), and automatic exit on taking damage.
-* **Fullbright (`F8`):** Shader-level brightness boost for dark caves, night, and underwater with a configurable gamma
-  slider (`100%–1500%`) and toggle hotkey.
+* **Fullbright (`F8`):** Shader-level brightness boost for dark caves, night, and underwater with selectable **Gamma**
+  (adjustable `100%–1500%` slider without washing out GUI item icons) and **Night Vision** modes, plus a toggle hotkey.
 
 ---
 

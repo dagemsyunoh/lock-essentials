@@ -44,6 +44,40 @@ public class EquipmentDurabilityHud {
         return cfg.durabilityEnabled && cfg.durabilityAnchor == ScreenAnchor.BOTTOM_CENTER;
     }
 
+    static int getBottomCenterWingHeight(boolean rightWing) {
+        if (!isBottomCenterAnchor()) return 0;
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc.player;
+        if (player == null) return 0;
+        int[] cyclerBounds = resolveSlotCyclerBounds(mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight());
+        boolean offhandOnLeft = (player.getMainArm() == HumanoidArm.RIGHT);
+        boolean horizontalCycler = cyclerBounds != null && (cyclerBounds[1] - cyclerBounds[0]) > 40;
+        boolean verticalCycler = cyclerBounds != null && !horizontalCycler;
+        int count = 2;
+        if (verticalCycler) {
+            count = (rightWing == offhandOnLeft) ? 1 : 3;
+        }
+        return (22 + 2) * count - 2;
+    }
+
+    static int getBottomCenterWingTopY(boolean rightWing, int screenWidth, int screenHeight) {
+        HudConfig cfg = HudConfig.INSTANCE;
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc.player;
+        if (player == null) return screenHeight;
+        int[] cyclerBounds = resolveSlotCyclerBounds(screenWidth, screenHeight);
+        boolean offhandOnLeft = (player.getMainArm() == HumanoidArm.RIGHT);
+        int bottomY;
+        if (rightWing != offhandOnLeft) {
+            bottomY = screenHeight - 23 - 2 + cfg.durabilityOffsetY;
+        } else if (cyclerBounds != null) {
+            bottomY = cyclerBounds[2] - 2 + cfg.durabilityOffsetY;
+        } else {
+            bottomY = screenHeight - 2 + cfg.durabilityOffsetY;
+        }
+        return bottomY - getBottomCenterWingHeight(rightWing);
+    }
+
     public static String getDurabilityDisplayModeName() {
         HudConfig cfg = HudConfig.INSTANCE;
         if (!cfg.durabilityEnabled) return "ICON_ONLY";
@@ -200,7 +234,7 @@ public class EquipmentDurabilityHud {
         return 0;
     }
 
-    private static int[] resolveSlotCyclerBounds(int screenWidth, int screenHeight) {
+    static int[] resolveSlotCyclerBounds(int screenWidth, int screenHeight) {
         ensureSlotCyclerBridge();
         if (getSideHudBoundsMethod != null) {
             try {
@@ -697,13 +731,6 @@ public class EquipmentDurabilityHud {
 
     private static int countTotalTotems(LocalPlayer player) {
         int total = 0;
-        Inventory inv = player.getInventory();
-        for (int i = 0; i < inv.getContainerSize(); i++) {
-            ItemStack s = inv.getItem(i);
-            if (s.is(Items.TOTEM_OF_UNDYING)) {
-                total += s.getCount();
-            }
-        }
         for (ItemStack s : collectInventoryStacks(player)) {
             if (s.is(Items.TOTEM_OF_UNDYING)) {
                 total += s.getCount();

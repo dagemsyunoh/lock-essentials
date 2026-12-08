@@ -688,12 +688,15 @@ public final class SlotCyclerHandler {
     private static int countTotalTotems(LocalPlayer player) {
         int total = 0;
         Inventory inv = player.getInventory();
+        ItemStack off = player.getOffhandItem();
+        boolean offIncluded = false;
         for (int i = 0; i < inv.getContainerSize(); i++) {
             ItemStack s = inv.getItem(i);
+            if (s == off) offIncluded = true;
             if (s.is(net.minecraft.world.item.Items.TOTEM_OF_UNDYING)) total += s.getCount();
         }
-        if (player.getOffhandItem().is(net.minecraft.world.item.Items.TOTEM_OF_UNDYING)) {
-            total += player.getOffhandItem().getCount();
+        if (!offIncluded && off.is(net.minecraft.world.item.Items.TOTEM_OF_UNDYING)) {
+            total += off.getCount();
         }
         return Math.max(1, total);
     }

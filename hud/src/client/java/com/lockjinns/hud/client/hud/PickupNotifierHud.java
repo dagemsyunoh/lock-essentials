@@ -5,15 +5,15 @@ import com.lockjinns.hud.client.config.HudConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.FormattedCharSequence;
-import net.minecraft.world.entity.player.Inventory;
-import net.minecraft.world.item.*;
+import net.minecraft.world.item.ItemStack;
 
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
 
 public class PickupNotifierHud {
     private static final int DISPLAY_TICKS = 70;
@@ -23,35 +23,13 @@ public class PickupNotifierHud {
     private static final int LINE_HEIGHT = 10;
     private static final int ENTRY_GAP = 3;
 
-    private static final Map<Identifier, Integer> LAST_COUNTS = new HashMap<>();
-    private static final Map<Identifier, ItemStack> SAMPLE_STACKS = new HashMap<>();
     private static final List<PickupEntry> ENTRIES = new ArrayList<>();
-    private static LocalPlayer trackedPlayer = null;
-
-    // Multi-tick swap buffer so server/client packet splits across ticks still suppress bucket/bottle/bowl swaps
-    private static int pendingBucketSwaps = 0;
-    private static int pendingBucketSwapTicks = 0;
-    private static int pendingBottleSwaps = 0;
-    private static int pendingBottleSwapTicks = 0;
-    private static int pendingBowlSwaps = 0;
-    private static int pendingBowlSwapTicks = 0;
 
     public static void tick(Minecraft mc) {
-        LocalPlayer player = mc.player;
-        if (player == null || !HudConfig.INSTANCE.pickupEnabled) {
-            LAST_COUNTS.clear();
-            SAMPLE_STACKS.clear();
+        if (mc.player == null || !HudConfig.INSTANCE.pickupEnabled) {
             ENTRIES.clear();
-            trackedPlayer = null;
-            pendingBucketSwaps = 0;
-            pendingBottleSwaps = 0;
-            pendingBowlSwaps = 0;
             return;
         }
-
-        if (pendingBucketSwapTicks > 0 && --pendingBucketSwapTicks == 0) pendingBucketSwaps = 0;
-        if (pendingBottleSwapTicks > 0 && --pendingBottleSwapTicks == 0) pendingBottleSwaps = 0;
-        if (pendingBowlSwapTicks > 0 && --pendingBowlSwapTicks == 0) pendingBowlSwaps = 0;
 
         Iterator<PickupEntry> it = ENTRIES.iterator();
         while (it.hasNext()) {
@@ -61,107 +39,14 @@ public class PickupNotifierHud {
                 it.remove();
             }
         }
+    }
 
-        Map<Identifier, Integer> currentCounts = new HashMap<>();
-        SAMPLE_STACKS.clear();
-        Inventory inv = player.getInventory();
-        for (int i = 0; i < inv.getContainerSize(); i++) {
-            addStackCount(currentCounts, inv.getItem(i));
-        }
-
-        addStackCount(currentCounts, player.containerMenu.getCarried());
-
-        if (trackedPlayer != player) {
-            trackedPlayer = player;
-            LAST_COUNTS.clear();
-            LAST_COUNTS.putAll(currentCounts);
+    public static void onGroundItemPickedUp(ItemStack stack, int amount) {
+        if (!HudConfig.INSTANCE.pickupEnabled || stack == null || stack.isEmpty() || amount <= 0) {
             return;
         }
-
-        // Track lost containers first (e.g., Bucket lost when scooping water/lava, or Water Bucket lost when placing)
-        for (Map.Entry<Identifier, Integer> prevEntry : LAST_COUNTS.entrySet()) {
-            Identifier id = prevEntry.getKey();
-            int prev = prevEntry.getValue();
-            int now = currentCounts.getOrDefault(id, 0);
-            if (prev > now) {
-                int lost = prev - now;
-                Item item = BuiltInRegistries.ITEM.getValue(id);
-                if (isBucketContainer(item)) {
-                    pendingBucketSwaps += lost;
-                    pendingBucketSwapTicks = 10;
-                } else if (isBottleContainer(item)) {
-                    pendingBottleSwaps += lost;
-                    pendingBottleSwapTicks = 10;
-                } else if (isBowlContainer(item)) {
-                    pendingBowlSwaps += lost;
-                    pendingBowlSwapTicks = 10;
-                }
-            }
-        }
-
-        // Ignore gained items that are just 1-for-1 swaps of a lost container
-        for (Map.Entry<Identifier, Integer> entry : currentCounts.entrySet()) {
-            Identifier id = entry.getKey();
-            int now = entry.getValue();
-            int prev = LAST_COUNTS.getOrDefault(id, 0);
-            if (now > prev) {
-                int gained = now - prev;
-                ItemStack sample = SAMPLE_STACKS.get(id);
-                if (sample == null) continue;
-
-                Item item = sample.getItem();
-                if (isBucketContainer(item) && pendingBucketSwaps > 0) {
-                    int swapped = Math.min(gained, pendingBucketSwaps);
-                    gained -= swapped;
-                    pendingBucketSwaps -= swapped;
-                } else if (isBottleContainer(item) && pendingBottleSwaps > 0) {
-                    int swapped = Math.min(gained, pendingBottleSwaps);
-                    gained -= swapped;
-                    pendingBottleSwaps -= swapped;
-                } else if (isBowlContainer(item) && pendingBowlSwaps > 0) {
-                    int swapped = Math.min(gained, pendingBowlSwaps);
-                    gained -= swapped;
-                    pendingBowlSwaps -= swapped;
-                }
-
-                if (gained > 0) {
-                    recordPickup(id, sample, gained);
-                }
-            }
-        }
-
-        LAST_COUNTS.clear();
-        LAST_COUNTS.putAll(currentCounts);
-    }
-
-    private static void addStackCount(Map<Identifier, Integer> counts, ItemStack stack) {
-        if (stack == null || stack.isEmpty()) return;
         Identifier id = BuiltInRegistries.ITEM.getKey(stack.getItem());
-        counts.merge(id, stack.getCount(), Integer::sum);
-        SAMPLE_STACKS.putIfAbsent(id, stack.copyWithCount(1));
-    }
-
-    private static boolean isBucketContainer(Item item) {
-        return item == Items.BUCKET
-                || item == Items.MILK_BUCKET
-                || item instanceof BucketItem
-                || item instanceof SolidBucketItem;
-    }
-
-    private static boolean isBottleContainer(Item item) {
-        return item == Items.GLASS_BOTTLE
-                || item == Items.POTION
-                || item == Items.HONEY_BOTTLE
-                || item == Items.DRAGON_BREATH
-                || item == Items.EXPERIENCE_BOTTLE;
-    }
-
-    private static boolean isBowlContainer(Item item) {
-        return item == Items.BOWL
-                || item == Items.MUSHROOM_STEW
-                || item == Items.RABBIT_STEW
-                || item == Items.BEETROOT_SOUP
-                || item == Items.SUSPICIOUS_STEW;
+        recordPickup(id, stack.copyWithCount(1), amount);
     }
 
     private static void recordPickup(Identifier id, ItemStack sample, int amount) {
@@ -249,16 +134,13 @@ public class PickupNotifierHud {
         int scaledPanelW = Math.round(maxBaseWidth * scale);
         int scaledPanelH = Math.round(totalBaseHeight * scale);
         int baseX = cfg.pickupAnchor.resolveX(screenWidth, scaledPanelW, cfg.pickupOffsetX);
-        int baseY = HudLayoutManager.resolveStackedY(
+        int currentY = HudLayoutManager.resolveStackedY(
                 HudLayoutManager.Module.PICKUP,
                 cfg.pickupAnchor,
                 screenHeight,
                 scaledPanelH,
                 cfg.pickupOffsetY
         );
-        baseX = HudLayoutManager.clampBottomClearanceX(cfg.pickupAnchor, screenWidth, baseX, scaledPanelW);
-
-        int currentY = baseY;
         for (WrappedEntry wrapped : wrappedEntries) {
             PickupEntry entry = wrapped.entry;
             float alphaRatio = entry.ticksRemaining < 15 ? (entry.ticksRemaining / 15.0f) : 1.0f;

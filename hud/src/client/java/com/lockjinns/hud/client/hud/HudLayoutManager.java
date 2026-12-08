@@ -51,6 +51,42 @@ public class HudLayoutManager {
                     || anchor == ScreenAnchor.BOTTOM_CENTER
                     || anchor == ScreenAnchor.BOTTOM_RIGHT;
 
+            if (self == Module.PICKUP && (anchor == ScreenAnchor.BOTTOM_LEFT || anchor == ScreenAnchor.BOTTOM_RIGHT)) {
+                int screenWidth = mc.getWindow().getGuiScaledWidth();
+                int centerX = screenWidth / 2;
+                boolean isRight = anchor == ScreenAnchor.BOTTOM_RIGHT;
+                boolean offhandOnLeft = player.getMainArm() == net.minecraft.world.entity.HumanoidArm.RIGHT;
+                int offhandShift = EquipmentDurabilityHud.getOffhandShiftPx();
+
+                int obstacleTopY = screenHeight;
+                // 1. Check vanilla/shifted offhand slot on this side
+                if ((!player.getOffhandItem().isEmpty() || offhandShift > 0) && (isRight != offhandOnLeft)) {
+                    int offhandOuterX = isRight ? (centerX + 91 + 29 + offhandShift) : (centerX - 91 - 29 - offhandShift);
+                    int selfInnerX = isRight ? (screenWidth - 4 - 135) : (4 + 135);
+                    if ((isRight && selfInnerX <= offhandOuterX + 4) || (!isRight && selfInnerX >= offhandOuterX - 4)) {
+                        obstacleTopY = Math.min(obstacleTopY, screenHeight - 24);
+                    }
+                }
+                // 2. Check Slot Cycler side bounds on this side
+                int[] cyclerBounds = EquipmentDurabilityHud.resolveSlotCyclerBounds(screenWidth, screenHeight);
+                if (cyclerBounds != null) {
+                    boolean cyclerOnThisSide = isRight ? (cyclerBounds[0] >= centerX) : (cyclerBounds[1] <= centerX);
+                    if (cyclerOnThisSide) {
+                        obstacleTopY = Math.min(obstacleTopY, cyclerBounds[2]);
+                    }
+                }
+                // 3. Check Bottom Center split durability wing on this side
+                if (EquipmentDurabilityHud.isBottomCenterAnchor()) {
+                    int wingHeight = EquipmentDurabilityHud.getBottomCenterWingHeight(isRight);
+                    if (wingHeight > 0) {
+                        obstacleTopY = Math.min(obstacleTopY, EquipmentDurabilityHud.getBottomCenterWingTopY(isRight, screenWidth, screenHeight));
+                    }
+                }
+                if (obstacleTopY < screenHeight) {
+                    baseY = Math.min(baseY, obstacleTopY - 4 - selfHeight + userOffsetY);
+                }
+            }
+
             int accumulatedShift = HudClearanceRegistry.getExternalOffset(anchor, "lock-hud:");
             for (Module other : PRIORITY_ORDER) {
                 if (other == self) break;
@@ -95,10 +131,38 @@ public class HudLayoutManager {
         if (anchor == null || !anchor.name().startsWith("BOTTOM") || anchor == ScreenAnchor.BOTTOM_CENTER) {
             return x;
         }
-        int hotbarLeft = (screenWidth / 2) - 120;
-        int hotbarRight = (screenWidth / 2) + 95;
+        int centerX = screenWidth / 2;
+        int hotbarLeft = centerX - 95;
+        int hotbarRight = centerX + 95;
+
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc.player;
+        if (player != null) {
+            boolean offhandOnLeft = player.getMainArm() == net.minecraft.world.entity.HumanoidArm.RIGHT;
+            int offhandShift = EquipmentDurabilityHud.getOffhandShiftPx();
+            if (!player.getOffhandItem().isEmpty() || offhandShift > 0) {
+                int offhandOuterSpan = 29 + offhandShift + 4;
+                if (offhandOnLeft) {
+                    hotbarLeft = Math.min(hotbarLeft, centerX - 91 - offhandOuterSpan);
+                } else {
+                    hotbarRight = Math.max(hotbarRight, centerX + 91 + offhandOuterSpan);
+                }
+            }
+        }
+
+        if (player != null) {
+            int[] cyclerBounds = EquipmentDurabilityHud.resolveSlotCyclerBounds(screenWidth, mc.getWindow().getGuiScaledHeight());
+            if (cyclerBounds != null) {
+                if (anchor.name().endsWith("RIGHT") && cyclerBounds[0] >= centerX) {
+                    hotbarRight = Math.max(hotbarRight, cyclerBounds[1] + 4);
+                } else if (anchor.name().endsWith("LEFT") && cyclerBounds[1] <= centerX) {
+                    hotbarLeft = Math.min(hotbarLeft, cyclerBounds[0] - 4);
+                }
+            }
+        }
+
         if (anchor.name().endsWith("RIGHT") && x < hotbarRight) {
-            return hotbarRight;
+            return Math.max(4, Math.min(x, screenWidth - width - 4) == x ? hotbarRight : Math.min(hotbarRight, screenWidth - width - 4));
         }
         if (anchor.name().endsWith("LEFT") && (x + width) > hotbarLeft) {
             return Math.max(4, hotbarLeft - width);

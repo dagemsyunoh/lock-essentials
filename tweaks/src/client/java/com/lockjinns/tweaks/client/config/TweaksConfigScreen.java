@@ -182,21 +182,30 @@ public class TweaksConfigScreen extends BaseConfigScreen {
         ConfigGroup fullbright = new ConfigGroup("Fullbright");
         fullbright.add(screen.toggle(
                 "Fullbright",
-                "Brightens dark caves, night, and underwater without needing torches or Night Vision",
+                "Brightens dark caves, night, and underwater without needing torches or potions",
                 () -> cfg.fullbrightEnabled,
                 v -> cfg.fullbrightEnabled = v,
                 () -> DEFAULTS.fullbrightEnabled
         ));
+        fullbright.add(screen.modeSwitch(
+                "Fullbright Mode",
+                "Choose between adjustable Gamma brightness boost or clean visual Night Vision",
+                "Night Vision",
+                "Gamma",
+                () -> cfg.fullbrightNightVisionMode,
+                v -> cfg.fullbrightNightVisionMode = v,
+                () -> DEFAULTS.fullbrightNightVisionMode
+        ).dependsOn(() -> cfg.fullbrightEnabled));
         fullbright.add(screen.intSlider(
                 "Gamma Level",
-                "Effective brightness gamma percentage when Fullbright is active (100% = vanilla max, 1000% = full bright)",
+                "Effective brightness gamma percentage in Gamma mode (100% = vanilla max, 1000% = full bright)",
                 100,
                 () -> 1500,
                 "%",
                 () -> cfg.fullbrightGammaPercent,
                 v -> cfg.fullbrightGammaPercent = v,
                 () -> DEFAULTS.fullbrightGammaPercent
-        ).dependsOn(() -> cfg.fullbrightEnabled));
+        ).dependsOn(() -> cfg.fullbrightEnabled && !cfg.fullbrightNightVisionMode));
         outGroups.add(fullbright);
 
         ConfigGroup boats = new ConfigGroup("Boat Tweaks");

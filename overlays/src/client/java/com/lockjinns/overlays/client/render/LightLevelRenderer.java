@@ -239,10 +239,9 @@ public class LightLevelRenderer {
         List<LightSpot> result = null;
         BlockPos.MutableBlockPos floorPos = new BlockPos.MutableBlockPos();
         BlockPos.MutableBlockPos spawnPos = new BlockPos.MutableBlockPos();
-        BlockPos.MutableBlockPos abovePos = new BlockPos.MutableBlockPos();
         for (int ly = 0; ly < 16; ly++) {
             int worldY = baseY + ly;
-            if (worldY >= level.getMaxY() - 2) break;
+            if (worldY >= level.getMaxY() - 1) break;
             for (int lz = 0; lz < 16; lz++) {
                 int worldZ = baseZ + lz;
                 for (int lx = 0; lx < 16; lx++) {
@@ -253,14 +252,10 @@ public class LightLevelRenderer {
                     int worldX = baseX + lx;
                     floorPos.set(worldX, worldY, worldZ);
                     spawnPos.set(worldX, worldY + 1, worldZ);
-                    abovePos.set(worldX, worldY + 2, worldZ);
                     BlockState spawnState = (ly + 1 < 16)
                             ? section.getBlockState(lx, ly + 1, lz)
                             : level.getBlockState(spawnPos);
-                    BlockState aboveState = (ly + 2 < 16)
-                            ? section.getBlockState(lx, ly + 2, lz)
-                            : level.getBlockState(abovePos);
-                    boolean spawnable = canMobSpawnAt(level, floorPos, floorState, spawnPos, spawnState, abovePos, aboveState);
+                    boolean spawnable = canMobSpawnAt(level, floorPos, floorState, spawnPos, spawnState);
                     if (!spawnable) {
                         if (safeMode != SafeBlocksMode.ALL_SAFE) {
                             continue;
@@ -288,8 +283,7 @@ public class LightLevelRenderer {
     private static boolean canMobSpawnAt(
             ClientLevel level,
             BlockPos floorPos, BlockState floorState,
-            BlockPos spawnPos, BlockState spawnState,
-            BlockPos abovePos, BlockState aboveState
+            BlockPos spawnPos, BlockState spawnState
     ) {
         if (floorState.is(Blocks.BEDROCK)
                 || floorState.is(Blocks.BARRIER)
@@ -303,10 +297,7 @@ public class LightLevelRenderer {
         if (!floorState.isFaceSturdy(level, floorPos, Direction.UP)) {
             return false;
         }
-        if (!isPassableSpawnSpace(level, spawnPos, spawnState, true)) {
-            return false;
-        }
-        return isPassableSpawnSpace(level, abovePos, aboveState, false);
+        return isPassableSpawnSpace(level, spawnPos, spawnState);
     }
 
     private static boolean isExposedSurface(
@@ -332,25 +323,23 @@ public class LightLevelRenderer {
         return y;
     }
 
-    private static boolean isPassableSpawnSpace(ClientLevel level, BlockPos pos, BlockState state, boolean feetSpace) {
+    private static boolean isPassableSpawnSpace(ClientLevel level, BlockPos pos, BlockState state) {
         if (state.isAir()) return true;
         if (!state.getFluidState().isEmpty()) return false;
-        if (feetSpace) {
-            if (state.is(Blocks.COBWEB)
-                    || state.is(Blocks.POWDER_SNOW)
-                    || state.is(Blocks.SWEET_BERRY_BUSH)
-                    || state.is(Blocks.WITHER_ROSE)
-                    || state.is(Blocks.SCAFFOLDING)
-                    || state.is(BlockTags.RAILS)
-                    || state.is(BlockTags.BUTTONS)
-                    || state.is(BlockTags.PRESSURE_PLATES)
-                    || state.is(BlockTags.WOOL_CARPETS)
-                    || state.getBlock() instanceof CarpetBlock) {
-                return false;
-            }
-            if (state.getBlock() instanceof SnowLayerBlock && state.getValue(SnowLayerBlock.LAYERS) > 1) {
-                return false;
-            }
+        if (state.is(Blocks.COBWEB)
+                || state.is(Blocks.POWDER_SNOW)
+                || state.is(Blocks.SWEET_BERRY_BUSH)
+                || state.is(Blocks.WITHER_ROSE)
+                || state.is(Blocks.SCAFFOLDING)
+                || state.is(BlockTags.RAILS)
+                || state.is(BlockTags.BUTTONS)
+                || state.is(BlockTags.PRESSURE_PLATES)
+                || state.is(BlockTags.WOOL_CARPETS)
+                || state.getBlock() instanceof CarpetBlock) {
+            return false;
+        }
+        if (state.getBlock() instanceof SnowLayerBlock && state.getValue(SnowLayerBlock.LAYERS) > 1) {
+            return false;
         }
         return state.getCollisionShape(level, pos).isEmpty();
     }

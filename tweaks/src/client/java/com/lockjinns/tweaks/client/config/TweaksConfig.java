@@ -32,6 +32,7 @@ public class TweaksConfig {
     // 2. Fullbright
     // ==========================================
     public boolean fullbrightEnabled = false;
+    public boolean fullbrightNightVisionMode = true;
     public int fullbrightGammaPercent = 1000; // 100% - 1500% (1000% = 10.0 gamma)
 
     // ==========================================

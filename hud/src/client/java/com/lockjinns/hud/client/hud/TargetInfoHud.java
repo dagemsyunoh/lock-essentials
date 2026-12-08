@@ -61,6 +61,7 @@ public class TargetInfoHud {
     private static final Map<String, List<ItemStack>> OPENED_CONTAINER_CACHE = new HashMap<>();
     private static java.lang.reflect.Field mainCameraField = null;
     private static final Set<String> PLACED_CONTAINER_BLOCKS = new HashSet<>();
+    private static final Set<String> JADE_LOOT_CONTAINERS = new HashSet<>();
     private static final Map<String, DynamicGuiBlueprint> MODDED_GUI_LAYOUTS = new HashMap<>();
     private static final Map<String, Long> TRIAL_SPAWNER_COOLDOWN_START_MS = new HashMap<>();
     private static final Map<java.util.UUID, String> OWNER_NAME_CACHE = new HashMap<>();
@@ -470,6 +471,11 @@ public class TargetInfoHud {
         if (defaultSize <= 0) defaultSize = 27;
 
         String posKey = level.dimension().identifier() + "|" + pos.asLong();
+        if (tag.getBooleanOr("Loot", false)) {
+            JADE_LOOT_CONTAINERS.add(posKey);
+        } else if (tag.contains("jade:item_storage")) {
+            JADE_LOOT_CONTAINERS.remove(posKey);
+        }
         List<ItemStack> parsedSlots = null;
 
         // 1. Decode Jade's FurnaceProvider$Data ("minecraft:furnace" -> CompoundTag via NbtOps OR ByteArrayTag via StreamCodec)
@@ -627,6 +633,9 @@ public class TargetInfoHud {
                     rawBuf.release();
                 }
             }
+            if (parsedSlots == null && rawStorageTag != null && !tag.getBooleanOr("Loot", false)) {
+                parsedSlots = List.of();
+            }
         }
 
         // 3. Fallback: check standard "Items" list if present
@@ -650,24 +659,37 @@ public class TargetInfoHud {
 
         if (parsedSlots != null) {
             BlockState stateAtPos = level.getBlockState(pos);
-            if (parsedSlots.size() >= 54
-                    && stateAtPos.getBlock() instanceof ChestBlock
+            if (stateAtPos.getBlock() instanceof ChestBlock
                     && stateAtPos.hasProperty(ChestBlock.TYPE)
                     && stateAtPos.getValue(ChestBlock.TYPE) != net.minecraft.world.level.block.state.properties.ChestType.SINGLE) {
                 BlockPos neighborPos = pos.relative(ChestBlock.getConnectedDirection(stateAtPos));
                 String neighborKey = level.dimension().identifier() + "|" + neighborPos.asLong();
-                List<ItemStack> firstHalf = new ArrayList<>(parsedSlots.subList(0, 27));
-                List<ItemStack> secondHalf = new ArrayList<>(parsedSlots.subList(27, 54));
-                boolean changed = false;
-                if (stackListsDiffer(OPENED_CONTAINER_CACHE.get(posKey), firstHalf)) {
-                    OPENED_CONTAINER_CACHE.put(posKey, firstHalf);
-                    changed = true;
-                }
-                if (stackListsDiffer(OPENED_CONTAINER_CACHE.get(neighborKey), secondHalf)) {
-                    OPENED_CONTAINER_CACHE.put(neighborKey, secondHalf);
-                    changed = true;
-                }
-                if (changed) {
+                if (parsedSlots.isEmpty()) {
+                    boolean changed = stackListsDiffer(OPENED_CONTAINER_CACHE.get(posKey), List.of())
+                            || stackListsDiffer(OPENED_CONTAINER_CACHE.get(neighborKey), List.of());
+                    OPENED_CONTAINER_CACHE.put(posKey, List.of());
+                    OPENED_CONTAINER_CACHE.put(neighborKey, List.of());
+                    if (changed) {
+                        markContainerCacheDirty();
+                    }
+                } else if (parsedSlots.size() >= 54) {
+                    List<ItemStack> firstHalf = new ArrayList<>(parsedSlots.subList(0, 27));
+                    List<ItemStack> secondHalf = new ArrayList<>(parsedSlots.subList(27, 54));
+                    boolean changed = false;
+                    if (stackListsDiffer(OPENED_CONTAINER_CACHE.get(posKey), firstHalf)) {
+                        OPENED_CONTAINER_CACHE.put(posKey, firstHalf);
+                        changed = true;
+                    }
+                    if (stackListsDiffer(OPENED_CONTAINER_CACHE.get(neighborKey), secondHalf)) {
+                        OPENED_CONTAINER_CACHE.put(neighborKey, secondHalf);
+                        changed = true;
+                    }
+                    if (changed) {
+                        markContainerCacheDirty();
+                    }
+                } else if (stackListsDiffer(OPENED_CONTAINER_CACHE.get(posKey), parsedSlots)) {
+                    OPENED_CONTAINER_CACHE.put(posKey, parsedSlots);
+                    OPENED_CONTAINER_CACHE.remove(neighborKey);
                     markContainerCacheDirty();
                 }
             } else if (stackListsDiffer(OPENED_CONTAINER_CACHE.get(posKey), parsedSlots)) {
@@ -733,15 +755,28 @@ public class TargetInfoHud {
         if (Minecraft.getInstance().getSingleplayerServer() != null) {
             return false;
         }
-        // On multiplayer, if we have never opened or placed this loot-capable container, treat it as unopened loot
         if (!(be instanceof net.minecraft.world.level.block.entity.RandomizableContainerBlockEntity)) {
             return false;
         }
-        if (JadeCompat.isAwaitingInitialData(pos)) {
+        String key = level.dimension().identifier() + "|" + pos.asLong();
+        if (JadeCompat.isServerConnected()) {
+            if (JadeCompat.isAwaitingInitialData(pos)) {
+                return false;
+            }
+            if (JADE_LOOT_CONTAINERS.contains(key)) {
+                return true;
+            }
+            BlockState state = level.getBlockState(pos);
+            if (state.getBlock() instanceof ChestBlock
+                    && state.hasProperty(ChestBlock.TYPE)
+                    && state.getValue(ChestBlock.TYPE) != net.minecraft.world.level.block.state.properties.ChestType.SINGLE) {
+                String neighborKey = level.dimension().identifier() + "|" + pos.relative(ChestBlock.getConnectedDirection(state)).asLong();
+                return JADE_LOOT_CONTAINERS.contains(neighborKey);
+            }
             return false;
         }
+        // Fallback when server has no Jade: only treat uncached/unplaced containers as potential unopened loot
         ensureContainerCacheLoaded(Minecraft.getInstance());
-        String key = level.dimension().identifier() + "|" + pos.asLong();
         if (OPENED_CONTAINER_CACHE.containsKey(key) || PLACED_CONTAINER_BLOCKS.contains(key)) {
             return false;
         }
