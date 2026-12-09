@@ -8,8 +8,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.client.renderer.SubmitNodeCollector;
-import net.minecraft.client.renderer.entity.state.EntityRenderState;
-import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -27,28 +25,146 @@ public class EntityHealthRenderer {
     private static final Identifier HEART_ABSORBING_HALF_TEX = Identifier.fromNamespaceAndPath("lock-core", "textures/gui/sprites/hud/heart/absorbing_half.png");
     private static final Identifier TINY_NUMBERS_TEX = Identifier.fromNamespaceAndPath("lock-core", "textures/gui/font/tiny_numbers.png");
 
+    private static net.minecraft.client.renderer.rendertype.RenderType getXrayTextRenderType(Identifier texture) {
+        return net.minecraft.client.renderer.rendertype.RenderTypes.textSeeThrough(texture);
+    }
+
+    public static boolean shouldRender(LivingEntity living) {
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer player = mc.player;
+        OverlaysConfig cfg = OverlaysConfig.INSTANCE;
+        if (player == null || !cfg.entityHealthEnabled) return false;
+        net.minecraft.world.entity.Entity viewer = mc.getCameraEntity() != null ? mc.getCameraEntity() : player;
+        if (living == viewer || (viewer == player && player.getVehicle() == living) || !living.isAlive() || living.isSpectator()) {
+            return false;
+        }
+
+        double maxDistSq = (double) cfg.entityHealthMaxDistance * cfg.entityHealthMaxDistance;
+        double distSq = living.distanceToSqr(viewer);
+        if (distSq > maxDistSq) return false;
+
+        if (cfg.entityHealthRequireLineOfSight) {
+            return !living.isInvisibleTo(player) && hasVisualLineOfSight(viewer, living);
+        }
+        return true;
+    }
+
+    private static boolean hasVisualLineOfSight(net.minecraft.world.entity.Entity viewer, LivingEntity living) {
+        if (viewer instanceof LivingEntity livingViewer && livingViewer.hasLineOfSight(living)) {
+            return true;
+        }
+        net.minecraft.world.phys.Vec3 start = viewer.getEyePosition();
+        net.minecraft.world.phys.Vec3[] targets = new net.minecraft.world.phys.Vec3[]{
+                living.getEyePosition(),
+                living.getBoundingBox().getCenter(),
+                new net.minecraft.world.phys.Vec3(living.getX(), living.getY() + 0.1, living.getZ())
+        };
+        net.minecraft.world.level.Level level = viewer.level();
+        for (net.minecraft.world.phys.Vec3 end : targets) {
+            if (isRayClearThroughTransparent(level, viewer, start, end)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isRayClearThroughTransparent(
+            net.minecraft.world.level.Level level,
+            net.minecraft.world.entity.Entity viewer,
+            net.minecraft.world.phys.Vec3 start,
+            net.minecraft.world.phys.Vec3 end
+    ) {
+        net.minecraft.world.phys.Vec3 currentStart = start;
+        net.minecraft.world.phys.Vec3 dir = end.subtract(start);
+        double totalLen = dir.length();
+        if (totalLen < 1.0E-4) return true;
+        net.minecraft.world.phys.Vec3 unitDir = dir.scale(1.0 / totalLen);
+
+        for (int i = 0; i < 32; i++) {
+            net.minecraft.world.phys.BlockHitResult hit = level.clip(new net.minecraft.world.level.ClipContext(
+                    currentStart,
+                    end,
+                    net.minecraft.world.level.ClipContext.Block.VISUAL,
+                    net.minecraft.world.level.ClipContext.Fluid.NONE,
+                    viewer
+            ));
+            if (hit.getType() == net.minecraft.world.phys.HitResult.Type.MISS) {
+                return true;
+            }
+            net.minecraft.core.BlockPos pos = hit.getBlockPos();
+            net.minecraft.world.level.block.state.BlockState blockState = level.getBlockState(pos);
+            net.minecraft.world.level.block.Block block = blockState.getBlock();
+            boolean seeThrough = !blockState.canOcclude()
+                    || !blockState.isCollisionShapeFullBlock(level, pos)
+                    || block instanceof net.minecraft.world.level.block.TransparentBlock
+                    || block instanceof net.minecraft.world.level.block.IronBarsBlock
+                    || block instanceof net.minecraft.world.level.block.LeavesBlock;
+            if (!seeThrough) {
+                return false;
+            }
+            // Advance past the entire hit block cell so subsequent clips never re-hit the same block
+            double advance = computeBlockExitDistance(hit.getLocation(), unitDir, pos) + 0.02;
+            currentStart = hit.getLocation().add(unitDir.scale(advance));
+            if (currentStart.distanceToSqr(start) >= end.distanceToSqr(start)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static double computeBlockExitDistance(
+            net.minecraft.world.phys.Vec3 hitLoc,
+            net.minecraft.world.phys.Vec3 unitDir,
+            net.minecraft.core.BlockPos pos
+    ) {
+        double tx = unitDir.x > 1.0E-6 ? (pos.getX() + 1.0 - hitLoc.x) / unitDir.x
+                : (unitDir.x < -1.0E-6 ? (pos.getX() - hitLoc.x) / unitDir.x : Double.POSITIVE_INFINITY);
+        double ty = unitDir.y > 1.0E-6 ? (pos.getY() + 1.0 - hitLoc.y) / unitDir.y
+                : (unitDir.y < -1.0E-6 ? (pos.getY() - hitLoc.y) / unitDir.y : Double.POSITIVE_INFINITY);
+        double tz = unitDir.z > 1.0E-6 ? (pos.getZ() + 1.0 - hitLoc.z) / unitDir.z
+                : (unitDir.z < -1.0E-6 ? (pos.getZ() - hitLoc.z) / unitDir.z : Double.POSITIVE_INFINITY);
+        double minExit = Math.min(tx, Math.min(ty, tz));
+        return Double.isFinite(minExit) && minExit > 0.0 ? minExit : 0.5;
+    }
+
+    public static void render(net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext context) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || mc.player == null || !OverlaysConfig.INSTANCE.entityHealthEnabled) return;
+
+        OverlaysConfig cfg = OverlaysConfig.INSTANCE;
+        net.minecraft.world.entity.Entity viewer = mc.getCameraEntity() != null ? mc.getCameraEntity() : mc.player;
+        PoseStack poseStack = context.poseStack();
+        SubmitNodeCollector collector = context.submitNodeCollector();
+        CameraRenderState camera = context.levelState().cameraRenderState;
+        net.minecraft.world.phys.Vec3 camPos = camera.pos;
+        float partialTick = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
+
+        net.minecraft.world.phys.AABB searchBox = viewer.getBoundingBox().inflate(cfg.entityHealthMaxDistance);
+        for (LivingEntity living : mc.level.getEntitiesOfClass(LivingEntity.class, searchBox, EntityHealthRenderer::shouldRender)) {
+
+            double ex = Mth.lerp(partialTick, living.xo, living.getX()) - camPos.x;
+            double ey = Mth.lerp(partialTick, living.yo, living.getY()) - camPos.y;
+            double ez = Mth.lerp(partialTick, living.zo, living.getZ()) - camPos.z;
+            int lightCoords = mc.getEntityRenderDispatcher().getPackedLightCoords(living, partialTick);
+
+            poseStack.pushPose();
+            poseStack.translate(ex, ey, ez);
+            submit3D(living, living.getBbHeight(), lightCoords, poseStack, collector, camera);
+            poseStack.popPose();
+        }
+    }
+
     public static void submit3D(
             LivingEntity living,
-            EntityRenderState state,
+            float boundingBoxHeight,
+            int entityLightCoords,
             PoseStack poseStack,
             SubmitNodeCollector collector,
             CameraRenderState camera
     ) {
+        if (!shouldRender(living)) return;
         Minecraft mc = Minecraft.getInstance();
-        LocalPlayer player = mc.player;
         OverlaysConfig cfg = OverlaysConfig.INSTANCE;
-        if (player == null || !cfg.entityHealthEnabled) return;
-        if (living == player || player.getVehicle() == living || !living.isAlive() || living.isSpectator()) return;
-
-        double maxDistSq = (double) cfg.entityHealthMaxDistance * cfg.entityHealthMaxDistance;
-        double distSq = living.distanceToSqr(player);
-        if (distSq - maxDistSq == Math.abs(distSq - maxDistSq) && distSq != maxDistSq) return;
-
-        if (cfg.entityHealthRequireLineOfSight) {
-            if (living.isInvisibleTo(player) || !player.hasLineOfSight(living)) {
-                return;
-            }
-        }
 
         Font font = mc.font;
         Component nameComp = living.getDisplayName().copy().withStyle(ChatFormatting.WHITE, ChatFormatting.BOLD);
@@ -92,12 +208,11 @@ public class EntityHealthRenderer {
         int panelW = padX * 2 + contentW;
         int panelH = padY * 2 + nameRowH + barH;
 
-        int lightCoords = cfg.entityHealthFullBright ? LightCoordsUtil.pack(15, 15) : state.lightCoords;
+        int lightCoords = cfg.entityHealthFullBright ? LightCoordsUtil.pack(15, 15) : entityLightCoords;
         float userScale = Mth.clamp(cfg.entityHealthScale, 50, 200) / 100.0f;
         float worldPixelScale = 0.025f * userScale;
 
-        double attachY = (state.nameTagAttachment != null ? state.nameTagAttachment.y : (state.boundingBoxHeight + 0.35))
-                + (cfg.entityHealthOffsetY * 0.025);
+        double attachY = (boundingBoxHeight + 0.35) + (cfg.entityHealthOffsetY * 0.025);
 
         poseStack.pushPose();
         poseStack.translate(0.0, attachY, 0.0);
@@ -115,7 +230,7 @@ public class EntityHealthRenderer {
         poseStack.pushPose();
         poseStack.translate(headerStartX, textY, 0.002f);
         poseStack.scale(textScale, textScale, 1.0f);
-        collector.submitText(poseStack, 0.0f, 0.0f, nameComp.getVisualOrderText(), true, Font.DisplayMode.NORMAL, lightCoords, 0xFFFFFFFF, 0, 0);
+        collector.submitText(poseStack, 0.0f, 0.0f, nameComp.getVisualOrderText(), true, Font.DisplayMode.SEE_THROUGH, lightCoords, 0xFFFFFFFF, 0, 0);
         poseStack.popPose();
 
         // Tiny fraction in header when in Hearts mode
@@ -130,7 +245,7 @@ public class EntityHealthRenderer {
             poseStack.pushPose();
             poseStack.translate(rightX - scaledArmorTextW, textY, 0.002f);
             poseStack.scale(textScale, textScale, 1.0f);
-            collector.submitText(poseStack, 0.0f, 0.0f, Component.literal(armorText).getVisualOrderText(), true, Font.DisplayMode.NORMAL, lightCoords, 0xFFE2E8F0, 0, 0);
+            collector.submitText(poseStack, 0.0f, 0.0f, Component.literal(armorText).getVisualOrderText(), true, Font.DisplayMode.SEE_THROUGH, lightCoords, 0xFFE2E8F0, 0, 0);
             poseStack.popPose();
 
             Identifier armorSprite = RenderUtils.getDominantArmorTexture(living);
@@ -389,7 +504,7 @@ public class EntityHealthRenderer {
             int lightCoords,
             float zOffset
     ) {
-        collector.submitCustomGeometry(poseStack, RenderTypes.text(texture), (pose, buffer) -> {
+        collector.submitCustomGeometry(poseStack, getXrayTextRenderType(texture), (pose, buffer) -> {
             Matrix4f mat = pose.pose();
             int a = (argb >>> 24) & 0xFF;
             int r = (argb >>> 16) & 0xFF;

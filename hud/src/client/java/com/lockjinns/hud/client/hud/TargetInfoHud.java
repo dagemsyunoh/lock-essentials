@@ -471,9 +471,10 @@ public class TargetInfoHud {
         if (defaultSize <= 0) defaultSize = 27;
 
         String posKey = level.dimension().identifier() + "|" + pos.asLong();
+        boolean hasItemStorageTag = tag.contains("minecraft:item_storage") || tag.contains("jade:item_storage");
         if (tag.getBooleanOr("Loot", false)) {
             JADE_LOOT_CONTAINERS.add(posKey);
-        } else if (tag.contains("jade:item_storage")) {
+        } else if (hasItemStorageTag) {
             JADE_LOOT_CONTAINERS.remove(posKey);
         }
         List<ItemStack> parsedSlots = null;
@@ -568,9 +569,11 @@ public class TargetInfoHud {
             }
         }
 
-        // 2. Decode Jade's ItemStorageProvider ("jade:item_storage" -> CompoundTag OR ByteArrayTag)
+        // 2. Decode Jade's ItemStorageProvider ("minecraft:item_storage" / "jade:item_storage")
         if (parsedSlots == null) {
-            net.minecraft.nbt.Tag rawStorageTag = tag.get("jade:item_storage");
+            net.minecraft.nbt.Tag rawStorageTag = tag.contains("minecraft:item_storage")
+                    ? tag.get("minecraft:item_storage")
+                    : tag.get("jade:item_storage");
             if (rawStorageTag instanceof net.minecraft.nbt.CompoundTag sTag) {
                 var groupsOpt = sTag.getList("value");
                 if (groupsOpt.isPresent()) {
@@ -603,7 +606,7 @@ public class TargetInfoHud {
                 try {
                     net.minecraft.network.RegistryFriendlyByteBuf regBuf =
                             new net.minecraft.network.RegistryFriendlyByteBuf(rawBuf, level.registryAccess());
-                    Identifier.STREAM_CODEC.decode(regBuf); // key
+                    Identifier.STREAM_CODEC.decode(regBuf); // target type id (e.g. "minecraft:item_storage.default")
                     int groupCount = net.minecraft.network.codec.ByteBufCodecs.VAR_INT.decode(regBuf);
                     parsedSlots = new ArrayList<>(defaultSize);
                     for (int g = 0; g < groupCount; g++) {
@@ -622,13 +625,15 @@ public class TargetInfoHud {
                                 parsedSlots.add(decoded);
                             }
                         }
-                        boolean hasExtraData = regBuf.readBoolean();
-                        if (hasExtraData) {
-                            net.minecraft.network.codec.ByteBufCodecs.COMPOUND_TAG.decode(regBuf);
+                        if (regBuf.isReadable()) {
+                            boolean hasExtraData = regBuf.readBoolean();
+                            if (hasExtraData && regBuf.isReadable()) {
+                                net.minecraft.network.codec.ByteBufCodecs.COMPOUND_TAG.decode(regBuf);
+                            }
                         }
                     }
                 } catch (Throwable t) {
-                    org.slf4j.LoggerFactory.getLogger("lock-hud-jade").warn("[LockHUD] Failed to decode Jade item_storage bytes", t);
+                    org.slf4j.LoggerFactory.getLogger("lock-hud-jade").warn("[LockHUD] Failed to decode Jade item_storage bytes (len={})", storageBytes.getAsByteArray().length, t);
                 } finally {
                     rawBuf.release();
                 }
@@ -658,6 +663,9 @@ public class TargetInfoHud {
         }
 
         if (parsedSlots != null) {
+            if (mc.player != null && !(mc.player.containerMenu instanceof net.minecraft.world.inventory.InventoryMenu)) {
+                return;
+            }
             BlockState stateAtPos = level.getBlockState(pos);
             if (stateAtPos.getBlock() instanceof ChestBlock
                     && stateAtPos.hasProperty(ChestBlock.TYPE)
@@ -708,7 +716,7 @@ public class TargetInfoHud {
                     shelfBlockBe.setItem(i, parsedSlots.get(i));
                 }
             }
-        } else if (tag.contains("jade:item_storage") && !tag.getBooleanOr("Loot", false)) {
+        } else if (hasItemStorageTag && !tag.getBooleanOr("Loot", false)) {
             if (!OPENED_CONTAINER_CACHE.containsKey(posKey)) {
                 OPENED_CONTAINER_CACHE.put(posKey, List.of());
                 markContainerCacheDirty();
@@ -914,9 +922,16 @@ public class TargetInfoHud {
             }
         }
 
-        JadeCompat.requestBlockIfNeeded(level, blockHit);
+        boolean isOpenContainerMenu = !(player.containerMenu instanceof net.minecraft.world.inventory.InventoryMenu)
+                && pos.equals(pendingContainerPos);
+        if (!isOpenContainerMenu) {
+            JadeCompat.requestBlockIfNeeded(level, blockHit);
+        }
         Block block = state.getBlock();
         ItemStack iconStack = new ItemStack(block.asItem());
+        if (iconStack.isEmpty()) {
+            iconStack = state.getCloneItemStack(level, pos, true);
+        }
         if (iconStack.isEmpty() && !state.getFluidState().isEmpty()) {
             iconStack = new ItemStack(state.getFluidState().getType().getBucket());
         }
@@ -1945,11 +1960,8 @@ public class TargetInfoHud {
                 Component label;
                 if (allMerged.size() == 1) {
                     ContentEntry only = allMerged.getFirst();
-                    String prefix = only.occupiedStacks() != 1
-                            ? (only.occupiedStacks() + " stacks (" + only.totalCount() + "x ")
-                            : (only.totalCount() != 1 ? (only.totalCount() + "x ") : "");
-                    String suffix = only.occupiedStacks() != 1 ? ")" : "";
-                    label = Component.literal(prefix + only.stack().getHoverName().getString() + suffix).withStyle(ChatFormatting.GRAY);
+                    String prefix = only.totalCount() != 1 ? (only.totalCount() + "x ") : "";
+                    label = Component.literal(prefix + only.stack().getHoverName().getString()).withStyle(ChatFormatting.GRAY);
                 } else {
                     label = Component.literal(totalItems + " items (" + allNonEmpty.size() + " stacks)").withStyle(ChatFormatting.GRAY);
                 }
@@ -2073,7 +2085,7 @@ public class TargetInfoHud {
             RenderUtils.drawChamferedBox(graphics, startX, startY, slotSize, slotSize, 0x441E293B, 0x8864748B, 0x8864748B);
             ContentEntry entry = entries.getFirst();
             drawScaledItem(graphics, entry.stack(), startX + 1, startY + 1, 1.0f);
-            if (entry.occupiedStacks() != 1) {
+            if (entry.occupiedStacks() != 1 && entry.stack().getMaxStackSize() > 1) {
                 drawTinyCornerNumber(graphics, startX + slotSize - 1, startY + 1, entry.occupiedStacks(), 0.75f);
             }
             if (entry.totalCount() != 1) {
@@ -2108,20 +2120,25 @@ public class TargetInfoHud {
             int totalCount;
             int occupiedStacks;
 
-            MutableGroup(ItemStack first) {
+            MutableGroup(ItemStack first, int stacksCount) {
                 this.template = first.copy();
                 this.totalCount = first.getCount();
-                this.occupiedStacks = 1;
+                this.occupiedStacks = stacksCount;
             }
         }
 
         List<MutableGroup> groups = new ArrayList<>();
         for (ItemStack s : rawStacks) {
+            int maxStack = Math.max(1, s.getMaxStackSize());
+            int stacksInEntry = Math.max(1, Mth.ceil((float) s.getCount() / (float) maxStack));
             boolean matched = false;
             for (MutableGroup g : groups) {
-                if (ItemStack.isSameItemSameComponents(g.template, s)) {
+                if (canMergeForPreview(g.template, s)) {
                     g.totalCount += s.getCount();
-                    g.occupiedStacks++;
+                    g.occupiedStacks += stacksInEntry;
+                    if (g.template.isDamageableItem() && g.template.isDamaged() && !s.isDamaged()) {
+                        g.template.setDamageValue(0);
+                    }
                     matched = true;
                     break;
                 }
@@ -2130,7 +2147,7 @@ public class TargetInfoHud {
                 if (groups.size() >= maxEntries) {
                     continue;
                 }
-                groups.add(new MutableGroup(s));
+                groups.add(new MutableGroup(s, stacksInEntry));
             }
         }
 
@@ -2139,6 +2156,25 @@ public class TargetInfoHud {
             result.add(new ContentEntry(g.template, g.totalCount, g.occupiedStacks));
         }
         return result;
+    }
+
+    private static boolean canMergeForPreview(ItemStack a, ItemStack b) {
+        if (!ItemStack.isSameItem(a, b)) {
+            return false;
+        }
+        if (ItemStack.isSameItemSameComponents(a, b)) {
+            return true;
+        }
+        if (!a.isDamageableItem() || !b.isDamageableItem()) {
+            return false;
+        }
+        ItemStack normA = a.copy();
+        ItemStack normB = b.copy();
+        normA.remove(net.minecraft.core.component.DataComponents.DAMAGE);
+        normB.remove(net.minecraft.core.component.DataComponents.DAMAGE);
+        normA.remove(net.minecraft.core.component.DataComponents.REPAIR_COST);
+        normB.remove(net.minecraft.core.component.DataComponents.REPAIR_COST);
+        return ItemStack.isSameItemSameComponents(normA, normB);
     }
 
     private static void drawMiniSlot(GuiGraphicsExtractor graphics, int sx, int sy, ContentEntry entry) {
@@ -2157,7 +2193,7 @@ public class TargetInfoHud {
         }
         if (entry != null && !entry.stack().isEmpty()) {
             drawScaledItem(graphics, entry.stack(), sx + 1, sy + 1, 0.6875f);
-            if (entry.occupiedStacks() != 1) {
+            if (entry.occupiedStacks() != 1 && entry.stack().getMaxStackSize() > 1) {
                 drawTinyCornerNumber(graphics, sx + slotSize - 1, sy + 1, entry.occupiedStacks(), 0.62f);
             }
             if (entry.totalCount() != 1) {
@@ -2308,7 +2344,7 @@ public class TargetInfoHud {
             return List.of(Component.literal("Compost Level: " + state.getValue(BlockStateProperties.LEVEL_COMPOSTER) + "/8")
                     .withStyle(ChatFormatting.GRAY));
         }
-        if (!state.getFluidState().isEmpty()) {
+        if (block instanceof LiquidBlock && !state.getFluidState().isEmpty()) {
             var fluidState = state.getFluidState();
             if (fluidState.isSource()) {
                 return List.of(Component.literal("Source").withStyle(ChatFormatting.AQUA));
@@ -3060,11 +3096,17 @@ public class TargetInfoHud {
         } else if (isLargeFlyer) {
             scaledEntityFloat *= 0.76f;
             extraBottomDrop = Math.round(12.0f * effectiveScale);
+        } else if (isPortraitEntityUpsideDown(renderEntity)) {
+            extraBottomDrop = Math.round(2.0f * effectiveScale);
+            renderShiftY -= Math.round(scaledEntityFloat * 0.55f);
         } else if (bbHeight < 1.05f && widthFactor <= 1.15f) {
             extraBottomDrop = Math.round(2.0f * effectiveScale);
         } else {
             int rawDrop = Math.max(Math.round(3.0f * effectiveScale), Math.round((eyeHeight - 0.65f) * scaledEntityFloat * 1.18f));
             extraBottomDrop = Math.min(rawDrop, Math.round(36.0f * effectiveScale));
+        }
+        if (renderEntity.isPassenger()) {
+            renderShiftY -= Math.round(scaledEntityFloat * 0.55f);
         }
         EntityPortraitConfig.PortraitOverride custom =
                 EntityPortraitConfig.getOverrideByKey(resolvedKey);
@@ -3144,6 +3186,20 @@ public class TargetInfoHud {
                 drawScaledItem(graphics, badge, x + size - offset, y + size - offset, badgeScale);
             }
         }
+    }
+
+    private static boolean isPortraitEntityUpsideDown(LivingEntity entity) {
+        if (!entity.hasCustomName() && !(entity instanceof net.minecraft.world.entity.player.Player)) {
+            return false;
+        }
+        String stripped = ChatFormatting.stripFormatting(entity.getName().getString());
+        if (!"Dinnerbone".equals(stripped) && !"Grumm".equals(stripped)) {
+            return false;
+        }
+        if (entity instanceof net.minecraft.world.entity.player.Player player) {
+            return player.isModelPartShown(net.minecraft.world.entity.player.PlayerModelPart.CAPE);
+        }
+        return true;
     }
 
     private static final Map<EntityType<?>, LivingEntity> PORTRAIT_DUMMY_CACHE = new HashMap<>();

@@ -81,6 +81,8 @@ public final class JadeCompat {
     private static long lastHandshakeAttemptMs = 0L;
     private static List<Integer> activeBlockProviderIds = List.of();
     private static @Nullable BlockPos lastRequestedPos = null;
+    private static @Nullable BlockPos lastNonNullRequestedPos = null;
+    private static @Nullable BlockPos lastBackgroundRequestedPos = null;
     private static long lastRequestTimeMs = 0L;
     private static final Set<Long> RECEIVED_POSITIONS = new HashSet<>();
     private static final Map<Long, Long> NEARBY_SYNCED_AT_MS = new HashMap<>();
@@ -144,7 +146,9 @@ public final class JadeCompat {
                         ClientLevel level = mc.level;
                         CompoundTag tag = payload.tag();
                         if (level == null || tag.isEmpty()) return;
-                        BlockPos pos = lastRequestedPos;
+                        BlockPos pos = (lastRequestedPos != null)
+                                ? lastRequestedPos
+                                : (lastBackgroundRequestedPos != null ? lastBackgroundRequestedPos : lastNonNullRequestedPos);
                         if (tag.contains("x") && tag.contains("y") && tag.contains("z")) {
                             pos = new BlockPos(tag.getIntOr("x", 0), tag.getIntOr("y", 0), tag.getIntOr("z", 0));
                         }
@@ -177,6 +181,8 @@ public final class JadeCompat {
         lastHandshakeAttemptMs = 0L;
         activeBlockProviderIds = List.of();
         lastRequestedPos = null;
+        lastNonNullRequestedPos = null;
+        lastBackgroundRequestedPos = null;
         lastRequestTimeMs = 0L;
         RECEIVED_POSITIONS.clear();
         NEARBY_SYNCED_AT_MS.clear();
@@ -234,6 +240,7 @@ public final class JadeCompat {
         }
 
         requestBlockIfNeeded(mc.level, blockHit);
+        tickNearbyPreSync(mc);
     }
 
     public static void requestBlockIfNeeded(ClientLevel level, BlockHitResult blockHit) {
@@ -250,6 +257,7 @@ public final class JadeCompat {
         boolean isNewBlock = !Objects.equals(pos, lastRequestedPos);
         if (isNewBlock || (now - lastRequestTimeMs) >= 100L) {
             lastRequestedPos = pos;
+            lastNonNullRequestedPos = pos;
             lastRequestTimeMs = now;
             BlockSyncData syncData = new BlockSyncData(true, blockHit, ItemStack.EMPTY, new CompoundTag());
             ClientPlayNetworking.send(new RequestBlockPayload(syncData, activeBlockProviderIds));
@@ -261,28 +269,32 @@ public final class JadeCompat {
         if (radius <= 0) return;
         if (mc.player == null || mc.level == null) return;
         long now = System.currentTimeMillis();
-        if (now - lastBackgroundSyncMs < 100L) return;
+        if (now - lastBackgroundSyncMs < 50L) return;
 
         BlockPos center = mc.player.blockPosition();
         int diameter = radius * 2 + 1;
         int totalPositions = diameter * diameter * diameter;
+        int sentCount = 0;
 
-        for (int step = 0; step < 64; step++) {
+        for (int step = 0; step < 128 && sentCount < 3; step++) {
             int idx = Math.floorMod(nearbyScanCursor++, totalPositions);
             int dx = (idx % diameter) - radius;
             int dy = ((idx / diameter) % diameter) - radius;
             int dz = (idx / (diameter * diameter)) - radius;
             BlockPos candidate = center.offset(dx, dy, dz);
+            if (Objects.equals(candidate, lastRequestedPos)) continue;
 
             BlockEntity be = mc.level.getBlockEntity(candidate);
-            if (!(be instanceof net.minecraft.world.Container)) continue;
+            if (be == null) continue;
 
             long packed = candidate.asLong();
             Long prev = NEARBY_SYNCED_AT_MS.get(packed);
-            if (prev != null && (now - prev) < 10000L) continue;
+            long refreshIntervalMs = RECEIVED_POSITIONS.contains(packed) ? 5000L : 800L;
+            if (prev != null && (now - prev) < refreshIntervalMs) continue;
 
             NEARBY_SYNCED_AT_MS.put(packed, now);
             lastBackgroundSyncMs = now;
+            lastBackgroundRequestedPos = candidate.immutable();
             BlockHitResult syntheticHit = new BlockHitResult(
                     net.minecraft.world.phys.Vec3.atCenterOf(candidate),
                     net.minecraft.core.Direction.UP,
@@ -291,7 +303,7 @@ public final class JadeCompat {
             );
             BlockSyncData syncData = new BlockSyncData(true, syntheticHit, ItemStack.EMPTY, new CompoundTag());
             ClientPlayNetworking.send(new RequestBlockPayload(syncData, activeBlockProviderIds));
-            break;
+            sentCount++;
         }
     }
 

@@ -89,9 +89,12 @@ public class RenderUtils {
         if (living instanceof TamableAnimal tamable && tamable.isTame()) {
             return 0;
         }
-        boolean clientAggro = living instanceof Mob mob && (mob.isAggressive() || mob.getTarget() != null);
+        var player = Minecraft.getInstance().player;
+        if (living instanceof net.minecraft.world.entity.animal.golem.IronGolem golem && golem.isPlayerCreated()) {
+            return 1;
+        }
         if (living instanceof NeutralMob neutral) {
-            if (neutral.isAngry() || clientAggro || living.hurtTime > 0) {
+            if (isNeutralMobAngryAtPlayer(living, neutral, player)) {
                 return 2;
             }
             return 1;
@@ -100,6 +103,37 @@ public class RenderUtils {
             return 2;
         }
         return 0;
+    }
+
+    @SuppressWarnings("resource")
+    private static boolean isNeutralMobAngryAtPlayer(LivingEntity living, NeutralMob neutral, net.minecraft.client.player.LocalPlayer player) {
+        if (player == null) {
+            return false;
+        }
+        if (living instanceof Mob mob && mob.getTarget() == player) {
+            return true;
+        }
+        if (living.getLastHurtByMob() == player) {
+            return true;
+        }
+        var persistentTarget = neutral.getPersistentAngerTarget();
+        if (persistentTarget != null && persistentTarget.getUUID().equals(player.getUUID())) {
+            return true;
+        }
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.getSingleplayerServer() != null) {
+            var serverLevel = mc.getSingleplayerServer().getLevel(living.level().dimension());
+            if (serverLevel != null && serverLevel.getEntity(living.getUUID()) instanceof NeutralMob serverNeutral) {
+                var serverTarget = serverNeutral.getPersistentAngerTarget();
+                if (serverTarget != null && serverTarget.getUUID().equals(player.getUUID())) {
+                    return true;
+                }
+                return serverNeutral instanceof Mob serverMob
+                        && serverMob.getTarget() != null
+                        && serverMob.getTarget().getUUID().equals(player.getUUID());
+            }
+        }
+        return false;
     }
 
     public static int getHeartLayerColor(int tier) {

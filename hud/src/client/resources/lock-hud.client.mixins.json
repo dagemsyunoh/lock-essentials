@@ -5,6 +5,7 @@
 	"client": [
 		"ClientPacketListenerPickupMixin",
 		"FoodDataMixin",
+		"GuiRendererFogMixin",
 		"HudMixin",
 		"LocatorBarMixin"
 	],

@@ -3,6 +3,7 @@ package com.lockjinns.overlays.client;
 import com.lockjinns.core.config.LockConfigRegistry;
 import com.lockjinns.overlays.client.config.OverlaysConfig;
 import com.lockjinns.overlays.client.config.OverlaysConfigScreen;
+import com.lockjinns.overlays.client.render.EntityHealthRenderer;
 import com.lockjinns.overlays.client.render.LightLevelRenderer;
 import com.lockjinns.overlays.client.render.RedstoneOverlayRenderer;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -32,6 +33,7 @@ public class LockOverlaysClient implements ClientModInitializer {
         LevelRenderEvents.COLLECT_SUBMITS.register(context -> {
             LightLevelRenderer.render(context);
             RedstoneOverlayRenderer.render(context);
+            EntityHealthRenderer.render(context);
         });
 
         AttackBlockCallback.EVENT.register((_, world, _, pos, _) -> {
