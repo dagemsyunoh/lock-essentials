@@ -108,6 +108,16 @@ All HUD elements support customizable scaling, screen anchors, X/Y offsets, and 
   mount.
 * **Light Level Overlay (`F6`):** Asynchronous spawn-risk surface indicators with Numbers, Crosses, or Carpet display
   modes, auto-show on light sources, safe-block filtering, and configurable scan radius.
+* **Melee Dive & Smash Aim:** Expected landing block face or target entity hitbox highlight, distance/lock-on
+  crosshair brackets (Red -> Yellow -> Green -> Flashing Cyan), Breach-swap sword mode toggle (`B`), sub-tick
+  cooldown-accurate live smash/charge damage with `CRIT +<bonus>` readout in HP or Hearts, server-confirmed post-hit
+  damage lingering, separate personal damage records (**Non-Crit Mace**, **Crit Mace**, **PvP / Breach Non-Crit**,
+  **PvP / Breach Crit**, and **Spear Charge**) with individual reset confirmation popups, and configurable Note Block
+  new-record sound alerts. *(Note: Live damage and landing predictions are client-side estimates and may differ slightly
+  from server-processed hits due to network latency, tick timing, or mid-air movement changes.)*
+* **Projectile Trajectory Arc:** Real-time 3D flight path and impact/blast-radius prediction for bows, crossbows
+  (including Multishot), tridents, ender pearls, potions, snowballs, wind charges, and fishing rods. *(Note:
+  Predictions are estimates and not 100% accurate due to random launch spread and fuse timing.)*
 * **Redstone Overlay (`F7`):** Technical 3D power levels, repeater delays, lock states, and directional arrows on
   redstone components with auto-show when holding redstone items.
 

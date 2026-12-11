@@ -3,6 +3,7 @@
   "package": "com.lockjinns.overlays.client.mixin",
   "compatibilityLevel": "JAVA_25",
   "client": [
+    "ClientPacketListenerMixin",
     "EntityRendererMixin",
     "EntityRenderStateMixin"
   ],

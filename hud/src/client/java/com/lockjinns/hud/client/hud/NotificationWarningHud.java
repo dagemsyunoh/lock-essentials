@@ -1,5 +1,6 @@
 package com.lockjinns.hud.client.hud;
 
+import com.lockjinns.core.config.WarningSoundType;
 import com.lockjinns.core.render.RenderUtils;
 import com.lockjinns.hud.client.config.HudConfig;
 import net.minecraft.ChatFormatting;
@@ -42,7 +43,7 @@ public class NotificationWarningHud {
     private static LocalPlayer trackedPlayer = null;
     private static int pendingRings = 0;
     private static int ringDelayTicks = 0;
-    private static com.lockjinns.hud.client.config.WarningSoundType activeRingSound = com.lockjinns.hud.client.config.WarningSoundType.BELL;
+    private static WarningSoundType activeRingSound = WarningSoundType.BELL;
     private static int activeRingBaseNote = 18;
     private static int previewGeneration = 0;
 
@@ -63,24 +64,26 @@ public class NotificationWarningHud {
         tickInventory(player, cfg);
     }
 
-    public static void previewAlertSound(com.lockjinns.hud.client.config.WarningSoundType sound, int note, int rings) {
+    public static void previewAlertSound(WarningSoundType sound, int note, int rings, int spacingMs, int volumePct) {
         int count = Mth.clamp(rings, 0, 3);
+        long delayStepMs = Mth.clamp(spacingMs, 50, 1000);
+        float volume = Mth.clamp(volumePct, 0, 100) / 100.0f;
         int gen = ++previewGeneration;
-        if (count == 0) {
+        if (count == 0 || volume <= 0.0f) {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
-        var resolved = sound != null ? sound : com.lockjinns.hud.client.config.WarningSoundType.BELL;
+        var resolved = sound != null ? sound : WarningSoundType.BELL;
         float pitch = noteToPitch(note);
 
         for (int i = 0; i != count; i++) {
-            long delayMs = i * 150L; // 150ms = 3 game ticks
+            long delayMs = i * delayStepMs;
             Runnable playTask = () -> {
                 if (previewGeneration == gen) {
                     mc.getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(
                             resolved.getSoundEvent(),
                             pitch,
-                            0.85f
+                            volume
                     ));
                 }
             };
@@ -95,12 +98,12 @@ public class NotificationWarningHud {
         }
     }
 
-    private static void queueAlertRings(com.lockjinns.hud.client.config.WarningSoundType sound, int note, int rings) {
+    private static void queueAlertRings(WarningSoundType sound, int note, int rings) {
         int count = Mth.clamp(rings, 0, 3);
         if (count <= 0) {
             return;
         }
-        activeRingSound = sound != null ? sound : com.lockjinns.hud.client.config.WarningSoundType.BELL;
+        activeRingSound = sound != null ? sound : WarningSoundType.BELL;
         activeRingBaseNote = Mth.clamp(note, 0, 24);
         pendingRings = count;
         ringDelayTicks = 0;

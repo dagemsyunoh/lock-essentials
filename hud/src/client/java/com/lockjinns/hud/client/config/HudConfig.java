@@ -3,6 +3,7 @@ package com.lockjinns.hud.client.config;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.lockjinns.core.config.ScreenAnchor;
+import com.lockjinns.core.config.WarningSoundType;
 import net.minecraft.util.Mth;
 
 import java.io.IOException;
@@ -87,12 +88,16 @@ public class HudConfig {
     public WarningSoundType durabilityWarningSound = WarningSoundType.BELL;
     public int durabilityWarningNote = 20; // 0-24 vanilla note block clicks (18 = F#4)
     public int durabilityWarningRings = 1; // 0 = off, 1-3 rings
+    public int durabilityWarningSpacingMs = 200;
+    public int durabilityWarningVolume = 85;
     public boolean inventoryWarningEnabled = true;
     public int inventoryWarningThreshold = 90;
     public int inventoryWarningRepeatStep = 5;
     public WarningSoundType inventoryWarningSound = WarningSoundType.BELL;
     public int inventoryWarningNote = 20; // 0-24 vanilla note block clicks (20 = G#4)
     public int inventoryWarningRings = 1; // 0 = off, 1-3 rings
+    public int inventoryWarningSpacingMs = 200;
+    public int inventoryWarningVolume = 85;
     public int warningScale = 90;
     public ScreenAnchor warningAnchor = ScreenAnchor.BOTTOM_CENTER;
     public int warningOffsetX = 0;
@@ -180,8 +185,21 @@ public class HudConfig {
     public static void load() {
         if (Files.exists(CONFIG_PATH)) {
             try {
-                HudConfig loaded = GSON.fromJson(Files.readString(CONFIG_PATH), HudConfig.class);
+                String rawJson = Files.readString(CONFIG_PATH);
+                HudConfig loaded = GSON.fromJson(rawJson, HudConfig.class);
                 if (loaded != null) {
+                    if (!rawJson.contains("\"durabilityWarningSpacingMs\"")) {
+                        loaded.durabilityWarningSpacingMs = 200;
+                    }
+                    if (!rawJson.contains("\"durabilityWarningVolume\"")) {
+                        loaded.durabilityWarningVolume = 85;
+                    }
+                    if (!rawJson.contains("\"inventoryWarningSpacingMs\"")) {
+                        loaded.inventoryWarningSpacingMs = 200;
+                    }
+                    if (!rawJson.contains("\"inventoryWarningVolume\"")) {
+                        loaded.inventoryWarningVolume = 85;
+                    }
                     INSTANCE = loaded;
                 }
             } catch (Exception ignored) {
@@ -193,11 +211,15 @@ public class HudConfig {
         }
         INSTANCE.durabilityWarningNote = Mth.clamp(INSTANCE.durabilityWarningNote, 0, 24);
         INSTANCE.durabilityWarningRings = Mth.clamp(INSTANCE.durabilityWarningRings, 0, 3);
+        INSTANCE.durabilityWarningSpacingMs = Mth.clamp(INSTANCE.durabilityWarningSpacingMs, 50, 1000);
+        INSTANCE.durabilityWarningVolume = Mth.clamp(INSTANCE.durabilityWarningVolume, 0, 100);
         if (INSTANCE.inventoryWarningSound == null) {
             INSTANCE.inventoryWarningSound = WarningSoundType.CHIME;
         }
         INSTANCE.inventoryWarningNote = Mth.clamp(INSTANCE.inventoryWarningNote, 0, 24);
         INSTANCE.inventoryWarningRings = Mth.clamp(INSTANCE.inventoryWarningRings, 0, 3);
+        INSTANCE.inventoryWarningSpacingMs = Mth.clamp(INSTANCE.inventoryWarningSpacingMs, 50, 1000);
+        INSTANCE.inventoryWarningVolume = Mth.clamp(INSTANCE.inventoryWarningVolume, 0, 100);
         INSTANCE.warningScale = clampScale(INSTANCE.warningScale);
         INSTANCE.heldItemTooltipScale = clampScale(INSTANCE.heldItemTooltipScale);
         INSTANCE.effectsScale = clampScale(INSTANCE.effectsScale);

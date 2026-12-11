@@ -139,15 +139,55 @@ public class NumberRenderer {
     }
 
     /**
+     * Returns pixel width of a whole integer rendered by drawTinyIntLeftAligned.
+     */
+    public static int getTinyIntWidth(int value) {
+        String str = String.valueOf(Math.max(0, value));
+        return str.length() * 4 - 1;
+    }
+
+    /**
+     * Draws a whole integer left-aligned starting at startX using tiny_numbers.png (3x5 digits).
+     */
+    public static void drawTinyIntLeftAligned(GuiGraphicsExtractor graphics, int startX, int posY, int value, int textColor) {
+        ensureTextureDimensions();
+        String str = String.valueOf(Math.max(0, value));
+        drawDigitString(graphics, startX, posY, str, ARGB.opaque(textColor));
+    }
+
+    /**
      * Draws a 1-decimal multiplier (e.g., "4.0x") left-aligned starting at startX using tiny_numbers.png.
      */
     public static void drawTinyDecimalMultiplier(GuiGraphicsExtractor graphics, int startX, int posY, double multiplier, int textColor) {
+        int opaqueColor = ARGB.opaque(textColor);
+        int endX = drawTinyDecimalCore(graphics, startX, posY, multiplier, opaqueColor);
+        // 'x' character at UV (0, 7)
+        drawBorderedSprite(graphics, endX + 1, posY, 0, 7, opaqueColor);
+    }
+
+    /**
+     * Returns pixel width of a 1-decimal number like "12.5" rendered by drawTinyDecimalLeftAligned.
+     */
+    public static int getTinyDecimalWidth(double value) {
+        int tenths = (int) Math.round(Math.max(0.0, value) * 10.0);
+        String wholeStr = String.valueOf(tenths / 10);
+        // whole digits (4px each) + 1px dot + 1px gap + tenths digit (3px)
+        return wholeStr.length() * 4 + 5;
+    }
+
+    /**
+     * Draws a 1-decimal number (e.g., "12.5") left-aligned starting at startX using tiny_numbers.png.
+     */
+    public static void drawTinyDecimalLeftAligned(GuiGraphicsExtractor graphics, int startX, int posY, double value, int textColor) {
+        drawTinyDecimalCore(graphics, startX, posY, value, ARGB.opaque(textColor));
+    }
+
+    private static int drawTinyDecimalCore(GuiGraphicsExtractor graphics, int startX, int posY, double value, int opaqueColor) {
         ensureTextureDimensions();
 
-        int tenths = (int) Math.round(Math.max(0.0, multiplier) * 10.0);
+        int tenths = (int) Math.round(Math.max(0.0, value) * 10.0);
         String wholeStr = String.valueOf(tenths / 10);
         int fracDigit = tenths % 10;
-        int opaqueColor = ARGB.opaque(textColor);
 
         int cursorX = drawDigitString(graphics, startX, posY, wholeStr, opaqueColor);
 
@@ -158,10 +198,7 @@ public class NumberRenderer {
 
         // Tenths digit
         drawBorderedSprite(graphics, cursorX, posY, 5 * fracDigit, 0, opaqueColor);
-        cursorX += 4;
-
-        // 'x' character at UV (0, 7)
-        drawBorderedSprite(graphics, cursorX, posY, 0, 7, opaqueColor);
+        return cursorX + 3;
     }
 
     /**

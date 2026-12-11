@@ -1,4 +1,4 @@
-package com.lockjinns.hud.client.config;
+package com.lockjinns.core.config;
 
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.sounds.SoundEvents;

@@ -2,6 +2,7 @@ package com.lockjinns.overlays.client.config;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.lockjinns.core.config.WarningSoundType;
 import net.minecraft.util.Mth;
 
 import java.io.IOException;
@@ -52,17 +53,161 @@ public class OverlaysConfig {
     public int redstoneOverlayOpacity = 85;
     public int redstoneOverlayRange = 32;
 
+    // ==========================================
+    // 4. Projectile Trajectory Arc
+    // ==========================================
+    public boolean projectileTrajectoryEnabled = true;
+    public boolean projectileTrajectoryOnlyWhenAiming = true;
+    public boolean projectileTrajectoryShowImpactBox = true;
+    public boolean projectileTrajectoryShowBlastRadius = true;
+    public int projectileTrajectoryBlastOpacity = 35;
+    public boolean projectileTrajectoryMultishot = true;
+    public TrajectoryStyle projectileTrajectoryStyle = TrajectoryStyle.DASHED;
+    public int projectileTrajectoryOpacity = 50;
+    public int projectileTrajectoryColor = 0xFFFFFF;
+    public int projectileTrajectoryEntityColor = 0xFFFFFF;
+
+    // ==========================================
+    // 5. Mace / Spear / Riptide Aim & Damage
+    // ==========================================
+    public boolean meleeDiveAimEnabled = true;
+    public boolean meleeDiveShowTargetHighlight = true;
+    public boolean meleeDiveCrosshairBrackets = true;
+    public boolean meleeDiveDamageIndicator = true;
+    public boolean meleeDiveDamageUseHearts = false;
+    public boolean meleeDiveDisplayRecords = true;
+    public com.lockjinns.core.config.WarningSoundType meleeDiveRecordSound = WarningSoundType.BELL;
+    public int meleeDiveRecordNote = 20;
+    public int meleeDiveRecordRings = 3;
+    public int meleeDiveRecordSpacingMs = 200;
+    public int meleeDiveRecordVolume = 85;
+    public float meleeDiveBestMaceNonCritDamage = 0.0f;
+    public float meleeDiveBestMaceCritDamage = 0.0f;
+    public float meleeDiveBestPvpBreachNonCritDamage = 0.0f;
+    public float meleeDiveBestPvpBreachCritDamage = 0.0f;
+    public float meleeDiveBestSpearDamage = 0.0f;
+
+    public static boolean recordMeleeDamage(MeleeRecordCategory category, float damage) {
+        if (damage <= 0.0f) {
+            return false;
+        }
+        boolean updated = switch (category) {
+            case MACE_NON_CRIT -> {
+                if (damage > INSTANCE.meleeDiveBestMaceNonCritDamage) {
+                    INSTANCE.meleeDiveBestMaceNonCritDamage = damage;
+                    yield true;
+                }
+                yield false;
+            }
+            case MACE_CRIT -> {
+                if (damage > INSTANCE.meleeDiveBestMaceCritDamage) {
+                    INSTANCE.meleeDiveBestMaceCritDamage = damage;
+                    yield true;
+                }
+                yield false;
+            }
+            case PVP_BREACH_NON_CRIT -> {
+                if (damage > INSTANCE.meleeDiveBestPvpBreachNonCritDamage) {
+                    INSTANCE.meleeDiveBestPvpBreachNonCritDamage = damage;
+                    yield true;
+                }
+                yield false;
+            }
+            case PVP_BREACH_CRIT -> {
+                if (damage > INSTANCE.meleeDiveBestPvpBreachCritDamage) {
+                    INSTANCE.meleeDiveBestPvpBreachCritDamage = damage;
+                    yield true;
+                }
+                yield false;
+            }
+            case SPEAR_CHARGE -> {
+                if (damage > INSTANCE.meleeDiveBestSpearDamage) {
+                    INSTANCE.meleeDiveBestSpearDamage = damage;
+                    yield true;
+                }
+                yield false;
+            }
+        };
+        if (updated) {
+            save();
+        }
+        return updated;
+    }
+
+    public static void resetMeleeRecord(MeleeRecordCategory category) {
+        switch (category) {
+            case MACE_NON_CRIT -> INSTANCE.meleeDiveBestMaceNonCritDamage = 0.0f;
+            case MACE_CRIT -> INSTANCE.meleeDiveBestMaceCritDamage = 0.0f;
+            case PVP_BREACH_NON_CRIT -> INSTANCE.meleeDiveBestPvpBreachNonCritDamage = 0.0f;
+            case PVP_BREACH_CRIT -> INSTANCE.meleeDiveBestPvpBreachCritDamage = 0.0f;
+            case SPEAR_CHARGE -> INSTANCE.meleeDiveBestSpearDamage = 0.0f;
+        }
+        save();
+    }
+
     public static void load() {
         if (Files.exists(CONFIG_PATH)) {
             try {
-                OverlaysConfig loaded = GSON.fromJson(Files.readString(CONFIG_PATH), OverlaysConfig.class);
+                String rawJson = Files.readString(CONFIG_PATH);
+                OverlaysConfig loaded = GSON.fromJson(rawJson, OverlaysConfig.class);
                 if (loaded != null) {
+                    if (!rawJson.contains("\"projectileTrajectoryEnabled\"")) {
+                        loaded.projectileTrajectoryEnabled = true;
+                        loaded.projectileTrajectoryOnlyWhenAiming = true;
+                        loaded.projectileTrajectoryShowImpactBox = true;
+                        loaded.projectileTrajectoryShowBlastRadius = true;
+                        loaded.projectileTrajectoryMultishot = true;
+                        loaded.projectileTrajectoryStyle = TrajectoryStyle.DASHED;
+                        loaded.projectileTrajectoryOpacity = 90;
+                        loaded.projectileTrajectoryColor = 0xFFFFFF;
+                        loaded.projectileTrajectoryEntityColor = 0xFFFFFF;
+                    } else {
+                        if (!rawJson.contains("\"projectileTrajectoryEntityColor\"")) {
+                            loaded.projectileTrajectoryEntityColor = 0xFFFFFF;
+                        }
+                        if (!rawJson.contains("\"projectileTrajectoryShowBlastRadius\"")) {
+                            loaded.projectileTrajectoryShowBlastRadius = true;
+                        }
+                        if (!rawJson.contains("\"projectileTrajectoryBlastOpacity\"")) {
+                            loaded.projectileTrajectoryBlastOpacity = 35;
+                        }
+                        if (!rawJson.contains("\"meleeDiveDisplayRecords\"")) {
+                            loaded.meleeDiveDisplayRecords = true;
+                        }
+                        if (!rawJson.contains("\"meleeDiveRecordNote\"")) {
+                            loaded.meleeDiveRecordNote = 20;
+                        }
+                        if (!rawJson.contains("\"meleeDiveRecordRings\"")) {
+                            loaded.meleeDiveRecordRings = 3;
+                        }
+                        if (!rawJson.contains("\"meleeDiveRecordSpacingMs\"")) {
+                            loaded.meleeDiveRecordSpacingMs = 500;
+                        }
+                        if (!rawJson.contains("\"meleeDiveRecordVolume\"")) {
+                            loaded.meleeDiveRecordVolume = 65;
+                        }
+                    }
+                    if (!rawJson.contains("\"meleeDiveAimEnabled\"")) {
+                        loaded.meleeDiveAimEnabled = true;
+                        loaded.meleeDiveShowTargetHighlight = true;
+                        loaded.meleeDiveCrosshairBrackets = true;
+                        loaded.meleeDiveDamageIndicator = true;
+                        loaded.meleeDiveDamageUseHearts = true;
+                    } else if (!rawJson.contains("\"meleeDiveDamageUseHearts\"")) {
+                        loaded.meleeDiveDamageUseHearts = true;
+                    }
                     INSTANCE = loaded;
                 }
             } catch (Exception ignored) {
             }
         }
         INSTANCE.entityHealthScale = clampScale(INSTANCE.entityHealthScale);
+        if (INSTANCE.projectileTrajectoryStyle == null) {
+            INSTANCE.projectileTrajectoryStyle = TrajectoryStyle.DASHED;
+        }
+        INSTANCE.projectileTrajectoryOpacity = INSTANCE.projectileTrajectoryOpacity <= 0
+                ? 90
+                : Mth.clamp(INSTANCE.projectileTrajectoryOpacity, 10, 100);
         INSTANCE.entityHealthDividerPercent = Mth.clamp(INSTANCE.entityHealthDividerPercent, 5, 100);
         if (INSTANCE.lightOverlayMode == null) {
             INSTANCE.lightOverlayMode = LightOverlayMode.NUMBERS;
@@ -73,8 +218,23 @@ public class OverlaysConfig {
         }
         INSTANCE.lightOverlayOpacity = INSTANCE.lightOverlayOpacity <= 0 ? 50 : Mth.clamp(INSTANCE.lightOverlayOpacity, 20, 100);
         INSTANCE.lightOverlayRange = Math.max(24, INSTANCE.lightOverlayRange);
+        if (INSTANCE.meleeDiveRecordSound == null) {
+            INSTANCE.meleeDiveRecordSound = com.lockjinns.core.config.WarningSoundType.CHIME;
+        }
+        INSTANCE.meleeDiveRecordNote = Mth.clamp(INSTANCE.meleeDiveRecordNote, 0, 24);
+        INSTANCE.meleeDiveRecordRings = Mth.clamp(INSTANCE.meleeDiveRecordRings, 0, 3);
+        INSTANCE.meleeDiveRecordSpacingMs = Mth.clamp(INSTANCE.meleeDiveRecordSpacingMs, 50, 1000);
+        INSTANCE.meleeDiveRecordVolume = Mth.clamp(INSTANCE.meleeDiveRecordVolume, 0, 100);
 
         save();
+    }
+
+    public enum MeleeRecordCategory {
+        MACE_NON_CRIT,
+        MACE_CRIT,
+        PVP_BREACH_NON_CRIT,
+        PVP_BREACH_CRIT,
+        SPEAR_CHARGE
     }
 
     private static int clampScale(int scale) {

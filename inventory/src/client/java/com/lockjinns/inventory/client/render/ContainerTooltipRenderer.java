@@ -37,9 +37,24 @@ import java.util.Optional;
 import java.util.regex.Pattern;
 
 public final class ContainerTooltipRenderer {
-    private static final boolean ITEM_INTERACTIONS_LOADED =
-            net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("iteminteractions")
-                    || net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("easyshulkerboxes");
+    private static final boolean ITEM_INTERACTIONS_LOADED = isBundleContainerInteractionModLoaded();
+
+    private static boolean isBundleContainerInteractionModLoaded() {
+        var loader = net.fabricmc.loader.api.FabricLoader.getInstance();
+        for (String modId : new String[]{
+                "iteminteractions",
+                "easyshulkerboxes",
+                "shulkerboxtooltip",
+                "packedup",
+                "enderpack",
+                "inmis"
+        }) {
+            if (loader.isModLoaded(modId)) {
+                return true;
+            }
+        }
+        return false;
+    }
     private static final NonNullList<ItemStack> CACHED_ENDER_CHEST = NonNullList.withSize(27, ItemStack.EMPTY);
     private static final Pattern BUNDLE_RATIO_LINE = Pattern.compile("^\\d+/\\d+\\s*\\(\\d+(?:\\.\\d+)?%\\)$");
     private static int trackedSlotIndex = -1;
@@ -313,6 +328,20 @@ public final class ContainerTooltipRenderer {
         return true;
     }
 
+    private static boolean isSupportedInsertableContainer(ItemStack stack, InventoryConfig cfg) {
+        if (stack.isEmpty()) return false;
+        if (stack.get(DataComponents.BUNDLE_CONTENTS) != null && cfg.containerPreviewBundle) {
+            return true;
+        }
+        if (ITEM_INTERACTIONS_LOADED && cfg.containerPreviewShulkerBox) {
+            if (stack.is(ItemTags.SHULKER_BOXES) || Block.byItem(stack.getItem()) instanceof ShulkerBoxBlock) {
+                return true;
+            }
+            return stack.is(Items.ENDER_CHEST);
+        }
+        return false;
+    }
+
     public static void renderSlotPlusBadges(
             GuiGraphicsExtractor graphics,
             Font font,
@@ -323,41 +352,45 @@ public final class ContainerTooltipRenderer {
         if (!cfg.containerPreviewEnabled || carriedStack.isEmpty()) {
             return;
         }
+        boolean carriedIsContainer = isSupportedInsertableContainer(carriedStack, cfg);
         for (Slot slot : slots) {
             if (!slot.hasItem()) continue;
-            ItemStack containerStack = slot.getItem();
-            int badgeColor = evaluateInsertStatusColor(containerStack, carriedStack, cfg);
-            if (badgeColor == 0) continue;
+            ItemStack slotStack = slot.getItem();
+            int badgeColor = 0;
 
+            // Direction 1: Carried stack is an item being inserted into a container in the inventory
+            if (isSupportedInsertableContainer(slotStack, cfg)) {
+                badgeColor = evaluateInsertStatusColor(slotStack, carriedStack, cfg);
+            }
+
+            // Direction 2: Carried stack is a container taking compatible items from the inventory
+            if (badgeColor == 0 && carriedIsContainer && !isSupportedInsertableContainer(slotStack, cfg)) {
+                int insertColor = evaluateInsertStatusColor(carriedStack, slotStack, cfg);
+                if (insertColor == 0xFF55FF55 || insertColor == 0xFFFFFF55) {
+                    badgeColor = insertColor;
+                }
+            }
+
+            if (badgeColor == 0) continue;
             graphics.text(font, "+", slot.x + 11, slot.y + 9, badgeColor, true);
         }
     }
 
-    private static int evaluateInsertStatusColor(ItemStack containerStack, ItemStack carried, InventoryConfig cfg) {
-        var container = containerStack.get(DataComponents.CONTAINER);
-        if (container != null && cfg.containerPreviewShulkerBox) {
-            if (!carried.getItem().canFitInsideContainerItems()) {
-                return 0xFFFF5555;
-            }
-            NonNullList<ItemStack> allSlots = NonNullList.withSize(27, ItemStack.EMPTY);
-            container.copyInto(allSlots);
-            return evaluateSlotListInsertColor(allSlots, carried);
-        }
-
+    private static int evaluateInsertStatusColor(ItemStack containerStack, ItemStack candidateItem, InventoryConfig cfg) {
         BundleContents bundle = containerStack.get(DataComponents.BUNDLE_CONTENTS);
         if (bundle != null && cfg.containerPreviewBundle) {
-            if (!carried.getItem().canFitInsideContainerItems()) {
+            if (!candidateItem.getItem().canFitInsideContainerItems()) {
                 return 0xFFFF5555;
             }
             float currentWeight = bundle.weight().map(Fraction::floatValue).result().orElse(0.0f);
-            float itemUnitWeight = 1.0f / Math.max(1, carried.getMaxStackSize());
+            float itemUnitWeight = 1.0f / Math.max(1, candidateItem.getMaxStackSize());
             if (currentWeight + itemUnitWeight > 1.0001f) {
                 return 0xFFFF5555;
             }
             boolean hasMatch = false;
             for (var template : bundle.items()) {
                 ItemStack existing = template.create();
-                if (ItemStack.isSameItemSameComponents(existing, carried)) {
+                if (ItemStack.isSameItemSameComponents(existing, candidateItem)) {
                     hasMatch = true;
                     break;
                 }
@@ -365,8 +398,25 @@ public final class ContainerTooltipRenderer {
             return hasMatch ? 0xFF55FF55 : 0xFFFFFF55;
         }
 
-        if (containerStack.is(Items.ENDER_CHEST) && cfg.containerPreviewShulkerBox) {
-            return evaluateSlotListInsertColor(resolveEnderChestSlots(Minecraft.getInstance()), carried);
+        if (!ITEM_INTERACTIONS_LOADED || !cfg.containerPreviewShulkerBox) {
+            return 0;
+        }
+
+        if (containerStack.is(ItemTags.SHULKER_BOXES) || Block.byItem(containerStack.getItem()) instanceof ShulkerBoxBlock) {
+            if (!candidateItem.getItem().canFitInsideContainerItems()) {
+                return 0xFFFF5555;
+            }
+            var container = containerStack.get(DataComponents.CONTAINER);
+            if (container == null) {
+                return 0xFFFFFF55;
+            }
+            NonNullList<ItemStack> allSlots = NonNullList.withSize(27, ItemStack.EMPTY);
+            container.copyInto(allSlots);
+            return evaluateSlotListInsertColor(allSlots, candidateItem);
+        }
+
+        if (containerStack.is(Items.ENDER_CHEST)) {
+            return evaluateSlotListInsertColor(resolveEnderChestSlots(Minecraft.getInstance()), candidateItem);
         }
 
         return 0;

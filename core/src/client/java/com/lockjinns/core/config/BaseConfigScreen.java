@@ -692,49 +692,9 @@ public abstract class BaseConfigScreen extends Screen {
         }
     }
 
-    public static class IntSliderEntry extends ConfigEntry {
-        private final IntSupplier getter;
-        private final IntConsumer setter;
-        private final IntSupplier defaultGetter;
-        private final IntSupplier maxSupplier;
-        private final IntSliderWidget slider;
-        private final Button resetBtn;
-
+    public static class IntSliderEntry extends OffsetEntry {
         public IntSliderEntry(String title, String desc, int min, IntSupplier maxSupplier, String suffix, IntSupplier getter, IntConsumer setter, IntSupplier defaultGetter) {
-            super(title, desc);
-            this.getter = getter;
-            this.setter = setter;
-            this.defaultGetter = defaultGetter;
-            this.maxSupplier = maxSupplier;
-            this.slider = new IntSliderWidget(min, maxSupplier.getAsInt(), suffix, getter.getAsInt(), setter);
-            this.resetBtn = Button.builder(Component.literal("↺"), _ -> {
-                int def = Math.min(this.defaultGetter.getAsInt(), this.maxSupplier.getAsInt());
-                this.setter.accept(def);
-                this.slider.setMax(this.maxSupplier.getAsInt(), def);
-            }).bounds(0, 0, 18, 20).build();
-        }
-
-        @Override
-        public void extractContent(@NonNull GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean isHovered, float partialTick) {
-            int y = this.getY();
-            boolean active = this.isDependencyActive();
-            int currentMax = this.maxSupplier.getAsInt();
-            int currentVal = this.getter.getAsInt();
-            if (currentVal > currentMax) {
-                currentVal = currentMax;
-                this.setter.accept(currentVal);
-            }
-            this.slider.setMax(currentMax, currentVal);
-            this.slider.active = active;
-            int resetX = beginRow(graphics, Minecraft.getInstance().font, 126, isHovered);
-            renderWidgetAt(this.slider, resetX - 108, y + 3, graphics, mouseX, mouseY, partialTick);
-            this.resetBtn.active = active && currentVal != Math.min(this.defaultGetter.getAsInt(), currentMax);
-            renderWidgetAt(this.resetBtn, resetX, y + 3, graphics, mouseX, mouseY, partialTick);
-        }
-
-        @Override
-        public @NonNull List children() {
-            return List.of(this.slider, this.resetBtn);
+            super(title, desc, min, maxSupplier, suffix, getter, setter, defaultGetter);
         }
     }
 
@@ -768,23 +728,15 @@ public abstract class BaseConfigScreen extends Screen {
                     this.textField.setValue(String.valueOf(val));
                 }
             });
-            this.textField.setResponder(raw -> {
-                if (!this.typingMode) return;
-                String cleaned = raw.trim();
-                if (cleaned.isEmpty() || cleaned.equals("-")) return;
-                try {
-                    int currentMax = Math.max(this.min, this.maxSupplier.getAsInt());
-                    int parsed = Mth.clamp(Integer.parseInt(cleaned), this.min, currentMax);
-                    this.setter.accept(parsed);
-                    this.slider.setMax(currentMax, parsed);
-                } catch (NumberFormatException ignored) {
-                }
-            });
             this.modeToggleBtn = Button.builder(Component.literal("✎"), btn -> {
+                if (this.typingMode) {
+                    commitTypedValue();
+                }
                 this.typingMode = !this.typingMode;
                 btn.setMessage(Component.literal(this.typingMode ? "⇄" : "✎"));
                 if (this.typingMode) {
                     this.textField.setValue(String.valueOf(this.getter.getAsInt()));
+                    this.textField.setFocused(true);
                 } else {
                     int currentMax = Math.max(this.min, this.maxSupplier.getAsInt());
                     this.slider.setMax(currentMax, Mth.clamp(this.getter.getAsInt(), this.min, currentMax));
@@ -797,6 +749,39 @@ public abstract class BaseConfigScreen extends Screen {
                 this.slider.setMax(currentMax, def);
                 this.textField.setValue(String.valueOf(def));
             }).bounds(0, 0, 18, 20).build();
+        }
+
+        private void commitTypedValue() {
+            String cleaned = this.textField.getValue().trim();
+            int currentMax = Math.max(this.min, this.maxSupplier.getAsInt());
+            if (cleaned.isEmpty() || cleaned.equals("-")) {
+                int fallback = Mth.clamp(this.getter.getAsInt(), this.min, currentMax);
+                this.textField.setValue(String.valueOf(fallback));
+                this.slider.setMax(currentMax, fallback);
+                return;
+            }
+            try {
+                int parsed = Mth.clamp(Integer.parseInt(cleaned), this.min, currentMax);
+                this.setter.accept(parsed);
+                this.textField.setValue(String.valueOf(parsed));
+                this.slider.setMax(currentMax, parsed);
+            } catch (NumberFormatException ignored) {
+                int fallback = Mth.clamp(this.getter.getAsInt(), this.min, currentMax);
+                this.textField.setValue(String.valueOf(fallback));
+                this.slider.setMax(currentMax, fallback);
+            }
+        }
+
+        @Override
+        public boolean keyPressed(@NonNull KeyEvent event) {
+            if (this.typingMode && this.textField.isFocused() && (event.key() == InputConstants.KEY_RETURN || event.key() == 335)) {
+                commitTypedValue();
+                this.typingMode = false;
+                this.modeToggleBtn.setMessage(Component.literal("✎"));
+                this.textField.setFocused(false);
+                return true;
+            }
+            return super.keyPressed(event);
         }
 
         @Override
@@ -874,7 +859,10 @@ public abstract class BaseConfigScreen extends Screen {
 
         @Override
         protected void applyValue() {
-            this.setter.accept(getIntValue());
+            int snapped = getIntValue();
+            this.value = (this.max <= this.min) ? 1.0 : Mth.clamp((double) (snapped - this.min) / (this.max - this.min), 0.0, 1.0);
+            this.updateMessage();
+            this.setter.accept(snapped);
         }
     }
 
