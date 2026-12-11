@@ -37,8 +37,9 @@ import org.jspecify.annotations.Nullable;
 public final class MeleeDiveAimRenderer {
     private static final Identifier HEART_FULL_SPRITE =
             Identifier.fromNamespaceAndPath("lock-core", "hud/heart/full");
-    private static final long LINGER_DURATION_MS = 1500L;
     private static final int GOLD_RECORD_RGB = 0x00FFAA00;
+
+    private static float lastAttackNormalDamage = 0.0f;
     private static final java.util.Map<Integer, Integer> TRACKED_HURT_TIMES = new java.util.HashMap<>();
     private static final java.util.Map<Integer, Float> TRACKED_ENTITY_HP = new java.util.HashMap<>();
     public static boolean breachSwordMode = false;
@@ -54,6 +55,11 @@ public final class MeleeDiveAimRenderer {
     private static long lingerUntilMs = 0L;
     private static int lastAttackedEntityId = -1;
     private static float lastAttackPreHitHealth = -1.0f;
+
+    private static long getLingerDurationMs(boolean isNewRecord) {
+        long base = Mth.clamp(OverlaysConfig.INSTANCE.meleeDiveDamageLingerMs, 250, 5000);
+        return isNewRecord ? (base + 700L) : base;
+    }
     private static float lastAttackCritDamage = 0.0f;
     private static boolean lastAttackWasPvpOrBreach = false;
     private static boolean lastAttackWasSpear = false;
@@ -81,7 +87,7 @@ public final class MeleeDiveAimRenderer {
                         && OverlaysConfig.INSTANCE.meleeDiveDisplayRecords) {
                     lingeringIsNewRecord = true;
                     lingeringArgb = 0xFF000000 | GOLD_RECORD_RGB;
-                    lingerUntilMs = now + 2200L;
+                    lingerUntilMs = now + getLingerDurationMs(true);
                     triggerRecordChime(now);
                 }
             }
@@ -90,36 +96,49 @@ public final class MeleeDiveAimRenderer {
             return;
         }
         Entity entity = level.getEntity(lastAttackedEntityId);
+        if (entity == null && pendingRecordConfirmation && lingeringDamage > 0.0f) {
+            commitServerConfirmedHit(now, true, 0);
+            return;
+        }
         if (entity instanceof LivingEntity living) {
             float currentHp = living.getHealth();
             if (Math.abs(lastAttackPreHitHealth - currentHp) > 0.05f) {
                 int preHpInt = Mth.ceil(lastAttackPreHitHealth);
                 int postHpInt = Mth.ceil(currentHp);
-                float actualDealt = Math.max(1.0f, (float) (preHpInt - postHpInt));
-                boolean serverConfirmedCrit = !lastAttackWasSpear && (lingeringDidCrit || serverConfirmedCritPacket);
-                lingeringDamage = actualDealt;
-                lingeringDidCrit = serverConfirmedCrit;
-                OverlaysConfig.MeleeRecordCategory cat = lastAttackWasSpear
-                        ? OverlaysConfig.MeleeRecordCategory.SPEAR_CHARGE
-                        : (lastAttackWasPvpOrBreach
-                        ? (serverConfirmedCrit ? OverlaysConfig.MeleeRecordCategory.PVP_BREACH_CRIT : OverlaysConfig.MeleeRecordCategory.PVP_BREACH_NON_CRIT)
-                        : (serverConfirmedCrit ? OverlaysConfig.MeleeRecordCategory.MACE_CRIT : OverlaysConfig.MeleeRecordCategory.MACE_NON_CRIT));
-                boolean isNewRecord = OverlaysConfig.recordMeleeDamage(cat, actualDealt)
-                        && OverlaysConfig.INSTANCE.meleeDiveDisplayRecords;
-                if (isNewRecord) {
-                    lingeringIsNewRecord = true;
-                    lingeringArgb = 0xFF000000 | GOLD_RECORD_RGB;
-                    lingerUntilMs = now + 2200L;
-                    triggerRecordChime(now);
-                } else {
-                    lingeringIsNewRecord = false;
-                    lingeringArgb = serverConfirmedCrit ? 0xFFFFD54F : 0xFFFFFFFF;
-                    lingerUntilMs = now + LINGER_DURATION_MS;
-                }
-                pendingRecordConfirmation = false;
-                lastAttackPreHitHealth = -1.0f;
+                commitServerConfirmedHit(now, currentHp <= 0.0f, preHpInt - postHpInt);
             }
         }
+    }
+
+    private static void commitServerConfirmedHit(long now, boolean isLethal, int hpDelta) {
+        boolean serverConfirmedCrit = !lastAttackWasSpear && (lingeringDidCrit || serverConfirmedCritPacket);
+        float predictedUncapped = serverConfirmedCrit && lastAttackCritDamage > 0.0f
+                ? lastAttackCritDamage
+                : (lastAttackNormalDamage > 0.0f ? lastAttackNormalDamage : lingeringDamage);
+        float actualDealt = (isLethal && predictedUncapped > hpDelta)
+                ? (float) Math.max(1, Math.round(predictedUncapped - 0.001f))
+                : Math.max(1.0f, (float) hpDelta);
+        lingeringDamage = actualDealt;
+        lingeringDidCrit = serverConfirmedCrit;
+        OverlaysConfig.MeleeRecordCategory cat = lastAttackWasSpear
+                ? OverlaysConfig.MeleeRecordCategory.SPEAR_CHARGE
+                : (lastAttackWasPvpOrBreach
+                ? (serverConfirmedCrit ? OverlaysConfig.MeleeRecordCategory.PVP_BREACH_CRIT : OverlaysConfig.MeleeRecordCategory.PVP_BREACH_NON_CRIT)
+                : (serverConfirmedCrit ? OverlaysConfig.MeleeRecordCategory.MACE_CRIT : OverlaysConfig.MeleeRecordCategory.MACE_NON_CRIT));
+        boolean isNewRecord = OverlaysConfig.recordMeleeDamage(cat, actualDealt)
+                && OverlaysConfig.INSTANCE.meleeDiveDisplayRecords;
+        if (isNewRecord) {
+            lingeringIsNewRecord = true;
+            lingeringArgb = 0xFF000000 | GOLD_RECORD_RGB;
+            lingerUntilMs = now + getLingerDurationMs(true);
+            triggerRecordChime(now);
+        } else {
+            lingeringIsNewRecord = false;
+            lingeringArgb = serverConfirmedCrit ? 0xFFFFD54F : 0xFFFFFFFF;
+            lingerUntilMs = now + getLingerDurationMs(false);
+        }
+        pendingRecordConfirmation = false;
+        lastAttackPreHitHealth = -1.0f;
     }
 
     public static void onServerConfirmedCrit(int targetEntityId) {
@@ -127,9 +146,8 @@ public final class MeleeDiveAimRenderer {
         if (targetEntityId == lastAttackedEntityId && (now - lastAttackTimeMs) <= 300L) {
             serverConfirmedCritPacket = true;
             lingeringDidCrit = true;
-            // Only fall back to lastAttackCritDamage if server HP hasn't synced yet (lastAttackPreHitHealth > 0)
-            if (lastAttackPreHitHealth > 0.0f && lastAttackCritDamage > lingeringDamage) {
-                lingeringDamage = lastAttackCritDamage;
+            if (lastAttackCritDamage > lingeringDamage) {
+                lingeringDamage = (float) Math.max(1, Math.round(lastAttackCritDamage - 0.001f));
             }
             if (!pendingRecordConfirmation && lingeringDamage > 0.0f) {
                 OverlaysConfig.MeleeRecordCategory critCat = lastAttackWasPvpOrBreach
@@ -140,7 +158,7 @@ public final class MeleeDiveAimRenderer {
                 if (isNewRecord) {
                     lingeringIsNewRecord = true;
                     lingeringArgb = 0xFF000000 | GOLD_RECORD_RGB;
-                    lingerUntilMs = now + 2200L;
+                    lingerUntilMs = now + getLingerDurationMs(true);
                     triggerRecordChime(now);
                 } else if (!lingeringIsNewRecord) {
                     lingeringArgb = 0xFFFFD54F;
@@ -170,6 +188,7 @@ public final class MeleeDiveAimRenderer {
         serverConfirmedCritPacket = false;
         lastAttackedEntityId = target != null ? target.getId() : -1;
         lastAttackPreHitHealth = (target instanceof LivingEntity living) ? living.getHealth() : -1.0f;
+        lastAttackNormalDamage = breakdown.normalDamage();
         lastAttackCritDamage = (kind != WeaponKind.SPEAR && breakdown.canCrit()) ? breakdown.critDamage() : 0.0f;
         lastAttackWasPvpOrBreach = isPvpOrBreach;
         lastAttackWasSpear = (kind == WeaponKind.SPEAR);
@@ -186,7 +205,7 @@ public final class MeleeDiveAimRenderer {
                 pendingRecordConfirmation = true;
             } else {
                 lingeringDamage = hitDamage;
-                lingerUntilMs = now + LINGER_DURATION_MS;
+                lingerUntilMs = now + getLingerDurationMs(false);
                 pendingRecordConfirmation = false;
             }
         }
@@ -293,7 +312,7 @@ public final class MeleeDiveAimRenderer {
         ItemStack weapon = resolveActiveDiveWeapon(player);
         WeaponKind kind = classifyWeapon(weapon);
 
-        boolean activeState = kind != WeaponKind.NONE && isDiveOrChargeActive(player, weapon, kind);
+        boolean activeState = kind != WeaponKind.NONE && isDiveOrChargeActive(player, kind);
         int argb = 0xFFFFFFFF;
 
         if (kind != WeaponKind.NONE) {
@@ -346,26 +365,35 @@ public final class MeleeDiveAimRenderer {
                     }
                 }
             }
-            // Continuously track nearby entity HP & hurtTime while holding a Spear so pre-hit HP (e.g. 500) is always cached before impact
+            // Continuously track nearby entity HP & hurtTime while holding a Spear so pre-hit HP is always cached before Elytra/sprint impact
             if (kind == WeaponKind.SPEAR) {
-                boolean withinChargeWindow = (now - lastValidSpearTimeMs) <= 500L && lastValidSpearDamage > 0.0f;
+                long chargeWindowMs = player.isFallFlying() ? 1500L : 650L;
+                double scanRadius = player.isFallFlying() ? 14.0 : 7.0;
+                boolean withinChargeWindow = player.isFallFlying()
+                        || player.isUsingItem()
+                        || ((now - lastValidSpearTimeMs) <= chargeWindowMs && lastValidSpearDamage > 0.0f);
                 boolean landedSpearHit = false;
                 float confirmedSpearDamage = lastValidSpearDamage;
                 java.util.Set<Integer> seenIds = new java.util.HashSet<>();
-                for (Entity e : mc.level.getEntities(player, player.getBoundingBox().inflate(7.0),
-                        ent -> ent instanceof LivingEntity le && le.isAlive() && !ent.isSpectator())) {
+                for (Entity e : mc.level.getEntities(player, player.getBoundingBox().inflate(scanRadius),
+                        ent -> ent instanceof LivingEntity && !ent.isSpectator())) {
                     LivingEntity living = (LivingEntity) e;
                     int id = e.getId();
                     seenIds.add(id);
                     int ht = living.hurtTime;
-                    float curHp = living.getHealth();
+                    float curHp = Math.max(0.0f, living.getHealth());
                     int prevHt = TRACKED_HURT_TIMES.getOrDefault(id, 0);
                     float prevHp = TRACKED_ENTITY_HP.getOrDefault(id, curHp);
-                    if (withinChargeWindow && ((ht > prevHt && ht >= 8) || (prevHp - curHp) > 0.5f)) {
-                        landedSpearHit = true;
+                    boolean tookDamage = (ht > prevHt && ht >= 6) || (prevHp > 0.0f && (prevHp - curHp) > 0.5f);
+                    if (withinChargeWindow && tookDamage) {
                         int hpDrop = Mth.ceil(prevHp) - Mth.ceil(curHp);
-                        if (hpDrop > 0) {
+                        if (curHp > 0.0f && hpDrop > 0) {
+                            landedSpearHit = true;
                             confirmedSpearDamage = (float) hpDrop;
+                        } else if (curHp <= 0.0f && (lastValidSpearDamage > 0.0f || hpDrop > 0)) {
+                            landedSpearHit = true;
+                            float rawUncapped = Math.max(lastValidSpearDamage, (float) hpDrop);
+                            confirmedSpearDamage = (float) Math.max(1, Math.round(rawUncapped - 0.001f));
                         }
                     }
                     TRACKED_HURT_TIMES.put(id, ht);
@@ -373,15 +401,16 @@ public final class MeleeDiveAimRenderer {
                 }
                 TRACKED_HURT_TIMES.keySet().retainAll(seenIds);
                 TRACKED_ENTITY_HP.keySet().retainAll(seenIds);
-                if (landedSpearHit) {
+                if (landedSpearHit && confirmedSpearDamage > 0.0f) {
                     boolean isNewRecord = OverlaysConfig.recordMeleeDamage(OverlaysConfig.MeleeRecordCategory.SPEAR_CHARGE, confirmedSpearDamage)
                             && OverlaysConfig.INSTANCE.meleeDiveDisplayRecords;
                     lingeringDamage = confirmedSpearDamage;
                     lingeringDidCrit = false;
                     lingeringIsNewRecord = isNewRecord;
                     lingeringArgb = isNewRecord ? (0xFF000000 | GOLD_RECORD_RGB) : lastValidSpearArgb;
-                    lingerUntilMs = now + (isNewRecord ? 2200L : LINGER_DURATION_MS);
+                    lingerUntilMs = now + getLingerDurationMs(isNewRecord);
                     lastValidSpearTimeMs = 0L;
+                    lastValidSpearDamage = 0.0f;
                     if (isNewRecord) {
                         triggerRecordChime(now);
                     }
@@ -390,15 +419,15 @@ public final class MeleeDiveAimRenderer {
                 TRACKED_HURT_TIMES.clear();
                 TRACKED_ENTITY_HP.clear();
             }
-            if (liveBreakdown.normalDamage() > 0.0f) {
+            if (now < lingerUntilMs && lingeringDamage > 0.0f) {
+                renderLingeringReadout(graphics, cx, cy + 12, now);
+            } else if (liveBreakdown.normalDamage() > 0.0f) {
                 renderDamageReadout(graphics, cx, cy + 12, liveBreakdown.normalDamage(), argb, false);
                 float additionalCritDamage = Math.max(0.0f, liveBreakdown.critDamage() - liveBreakdown.normalDamage());
                 if (liveBreakdown.canCrit() && additionalCritDamage > 0.05f) {
                     int critArgb = liveBreakdown.isCritActive() ? 0xFFFFD54F : 0xFF94A3B8;
                     renderDamageReadout(graphics, cx, cy + 21, additionalCritDamage, critArgb, true);
                 }
-            } else if (now < lingerUntilMs && lingeringDamage > 0.0f) {
-                renderLingeringReadout(graphics, cx, cy + 12, now);
             }
         }
     }
@@ -444,7 +473,7 @@ public final class MeleeDiveAimRenderer {
         return WeaponKind.NONE;
     }
 
-    private static boolean isDiveOrChargeActive(LocalPlayer player, ItemStack weapon, WeaponKind kind) {
+    private static boolean isDiveOrChargeActive(LocalPlayer player, WeaponKind kind) {
         if (kind == WeaponKind.RIPTIDE_TRIDENT) {
             if (player.isAutoSpinAttack()) {
                 return true;
@@ -452,14 +481,16 @@ public final class MeleeDiveAimRenderer {
             if (!player.isInWaterOrRain()) {
                 return false;
             }
-            if (player.isUsingItem() && player.getUseItem() == weapon) {
-                int useTicks = weapon.getUseDuration(player) - player.getUseItemRemainingTicks();
+            if (player.isUsingItem() && classifyWeapon(player.getUseItem()) == WeaponKind.RIPTIDE_TRIDENT) {
+                ItemStack useStack = player.getUseItem();
+                int useTicks = useStack.getUseDuration(player) - player.getUseItemRemainingTicks();
                 return useTicks >= 10;
             }
             return false;
         }
-        if (kind == WeaponKind.SPEAR && player.isUsingItem() && player.getUseItem() == weapon) {
-            int useTicks = weapon.getUseDuration(player) - player.getUseItemRemainingTicks();
+        if (kind == WeaponKind.SPEAR && player.isUsingItem() && classifyWeapon(player.getUseItem()) == WeaponKind.SPEAR) {
+            ItemStack useStack = player.getUseItem();
+            int useTicks = useStack.getUseDuration(player) - player.getUseItemRemainingTicks();
             if (useTicks >= 5) {
                 return true;
             }
@@ -495,8 +526,9 @@ public final class MeleeDiveAimRenderer {
     ) {
         Vec3 rawVel = getActualEntityVelocity(player);
         boolean gliding = player.isFallFlying();
-        boolean isUsingWeapon = player.isUsingItem() && player.getUseItem() == weapon;
-        int useTicks = isUsingWeapon ? (weapon.getUseDuration(player) - player.getUseItemRemainingTicks()) : 0;
+        ItemStack activeUseStack = player.isUsingItem() ? player.getUseItem() : ItemStack.EMPTY;
+        boolean isUsingWeapon = !activeUseStack.isEmpty() && classifyWeapon(activeUseStack) == kind;
+        int useTicks = isUsingWeapon ? (activeUseStack.getUseDuration(player) - player.getUseItemRemainingTicks()) : 0;
         boolean isChargingRiptide = kind == WeaponKind.RIPTIDE_TRIDENT
                 && player.isInWaterOrRain()
                 && isUsingWeapon
@@ -649,7 +681,14 @@ public final class MeleeDiveAimRenderer {
         Entity root = entity.getRootVehicle();
         Vec3 delta = new Vec3(root.getX() - root.xo, root.getY() - root.yo, root.getZ() - root.zo);
         Vec3 known = root.getKnownMovement();
-        return delta.lengthSqr() > known.lengthSqr() ? delta : known;
+        Vec3 best = delta.lengthSqr() > known.lengthSqr() ? delta : known;
+        if (root instanceof LocalPlayer lp && lp.isFallFlying()) {
+            Vec3 dm = lp.getDeltaMovement();
+            if (dm.lengthSqr() > best.lengthSqr()) {
+                best = dm;
+            }
+        }
+        return best;
     }
 
     private static DamageBreakdown computeDamageBreakdown(LocalPlayer player, ItemStack weapon, WeaponKind kind, @Nullable Entity target, boolean forPreview) {
@@ -722,13 +761,17 @@ public final class MeleeDiveAimRenderer {
 
         // SPEAR: Spears cannot crit in Java Edition
         float rawSpear;
-        if (player.isUsingItem() && player.getUseItem() == weapon) {
-            int useTicks = weapon.getUseDuration(player) - player.getUseItemRemainingTicks();
-            int windupTicks = getSpearWindupTicks(weapon);
-            if (useTicks < windupTicks) {
-                return DamageBreakdown.ZERO;
+        boolean chargingSpear = player.isUsingItem() && classifyWeapon(player.getUseItem()) == WeaponKind.SPEAR;
+        if (chargingSpear || player.isFallFlying()) {
+            if (chargingSpear && !player.isFallFlying()) {
+                ItemStack useStack = player.getUseItem();
+                int useTicks = useStack.getUseDuration(player) - player.getUseItemRemainingTicks();
+                int windupTicks = getSpearWindupTicks(useStack);
+                if (useTicks < windupTicks) {
+                    return DamageBreakdown.ZERO;
+                }
             }
-            double playerProjBps = playerVel.dot(look) * 20.0;
+            double playerProjBps = Math.max(playerVel.dot(look) * 20.0, player.isFallFlying() ? playerVel.length() * 20.0 : 0.0);
             double targetProjBps = target != null ? getActualEntityVelocity(target).dot(look) * 20.0 : 0.0;
             double closingSpeedBps = playerProjBps - targetProjBps;
             if (playerProjBps <= 0.0 || closingSpeedBps < 4.6) {
@@ -842,7 +885,8 @@ public final class MeleeDiveAimRenderer {
 
     private static void renderLingeringReadout(GuiGraphicsExtractor graphics, int centerX, int baseY, long now) {
         long remaining = lingerUntilMs - now;
-        float alphaFactor = remaining < 350L ? (remaining / 350.0f) : 1.0f;
+        long fadeWindow = Math.min(350L, getLingerDurationMs(false) / 2L);
+        float alphaFactor = remaining < fadeWindow ? (remaining / (float) fadeWindow) : 1.0f;
         int alphaByte = Mth.clamp(Math.round(alphaFactor * 255.0f), 16, 255);
         int rgb = lingeringIsNewRecord ? GOLD_RECORD_RGB : (lingeringArgb & 0x00FFFFFF);
         int fadedArgb = (alphaByte << 24) | rgb;

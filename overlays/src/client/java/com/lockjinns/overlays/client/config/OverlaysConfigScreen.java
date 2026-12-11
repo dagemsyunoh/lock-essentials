@@ -194,6 +194,7 @@ public class OverlaysConfigScreen extends BaseConfigScreen {
         meleeDive.add(screen.toggle("Mace Aim Crosshair", "Colors crosshair brackets Red (<3m), Yellow (3-7m), Green (8m+), and Flashing Cyan when locked onto a target", () -> cfg.meleeDiveCrosshairBrackets, v -> cfg.meleeDiveCrosshairBrackets = v, () -> DEFAULTS.meleeDiveCrosshairBrackets).dependsOn(() -> cfg.meleeDiveAimEnabled));
         meleeDive.add(screen.toggle("Live Damage Indicator", "Displays live Mace smash or Spear charge damage under the crosshair", () -> cfg.meleeDiveDamageIndicator, v -> cfg.meleeDiveDamageIndicator = v, () -> DEFAULTS.meleeDiveDamageIndicator).dependsOn(() -> cfg.meleeDiveAimEnabled));
         meleeDive.add(screen.modeSwitch("Damage Display Unit", "Switch between Hearts (1 heart = 2 HP) and actual Health Points (HP)", "Hearts", "HP", () -> cfg.meleeDiveDamageUseHearts, v -> cfg.meleeDiveDamageUseHearts = v, () -> DEFAULTS.meleeDiveDamageUseHearts).dependsOn(() -> cfg.meleeDiveAimEnabled && cfg.meleeDiveDamageIndicator));
+        meleeDive.add(screen.intSlider("Damage Linger Duration", "How long post-hit damage stays visible under the crosshair in milliseconds (250ms to 5000ms; default 2000ms)", 250, () -> 5000, "ms", () -> cfg.meleeDiveDamageLingerMs, v -> cfg.meleeDiveDamageLingerMs = v, () -> DEFAULTS.meleeDiveDamageLingerMs).dependsOn(() -> cfg.meleeDiveAimEnabled && cfg.meleeDiveDamageIndicator));
         Runnable previewRecordChime = () -> MeleeDiveAimRenderer.previewRecordSound(
                 cfg.meleeDiveRecordSound,
                 cfg.meleeDiveRecordNote,
@@ -213,12 +214,12 @@ public class OverlaysConfigScreen extends BaseConfigScreen {
                 previewRecordChime.run();
             }
         }, () -> DEFAULTS.meleeDiveRecordRings).dependsOn(() -> cfg.meleeDiveAimEnabled && cfg.meleeDiveDamageIndicator && cfg.meleeDiveDisplayRecords));
-        meleeDive.add(screen.intSlider("Record Ring Spacing", "Delay in milliseconds between each alert ring (50ms to 1000ms; default 500ms)", 50, () -> 1000, "ms", () -> cfg.meleeDiveRecordSpacingMs, v -> {
+        meleeDive.add(screen.intSlider("Record Ring Spacing", "Delay in milliseconds between each alert ring (50ms to 1000ms; default 200ms)", 50, () -> 1000, "ms", () -> cfg.meleeDiveRecordSpacingMs, v -> {
             if (cfg.meleeDiveRecordSpacingMs != v) {
                 cfg.meleeDiveRecordSpacingMs = v;
                 previewRecordChime.run();
             }
-        }, () -> DEFAULTS.meleeDiveRecordSpacingMs).dependsOn(() -> cfg.meleeDiveAimEnabled && cfg.meleeDiveDamageIndicator && cfg.meleeDiveDisplayRecords && cfg.meleeDiveRecordRings > 1));
+        }, () -> DEFAULTS.meleeDiveRecordSpacingMs).dependsOn(() -> cfg.meleeDiveAimEnabled && cfg.meleeDiveDamageIndicator && cfg.meleeDiveDisplayRecords && cfg.meleeDiveRecordRings != 0));
         meleeDive.add(screen.enumCycle("Record Instrument", "Note-block instrument played for new damage record alerts", com.lockjinns.core.config.WarningSoundType.values(), com.lockjinns.core.config.WarningSoundType::getDisplayName, () -> cfg.meleeDiveRecordSound, v -> {
             if (cfg.meleeDiveRecordSound != v) {
                 cfg.meleeDiveRecordSound = v;

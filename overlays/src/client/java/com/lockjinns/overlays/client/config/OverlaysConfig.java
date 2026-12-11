@@ -75,6 +75,7 @@ public class OverlaysConfig {
     public boolean meleeDiveCrosshairBrackets = true;
     public boolean meleeDiveDamageIndicator = true;
     public boolean meleeDiveDamageUseHearts = false;
+    public int meleeDiveDamageLingerMs = 2000;
     public boolean meleeDiveDisplayRecords = true;
     public com.lockjinns.core.config.WarningSoundType meleeDiveRecordSound = WarningSoundType.BELL;
     public int meleeDiveRecordNote = 20;
@@ -91,6 +92,7 @@ public class OverlaysConfig {
         if (damage <= 0.0f) {
             return false;
         }
+        damage = (float) Math.max(1, Math.round(damage - 0.001f));
         boolean updated = switch (category) {
             case MACE_NON_CRIT -> {
                 if (damage > INSTANCE.meleeDiveBestMaceNonCritDamage) {
@@ -171,6 +173,9 @@ public class OverlaysConfig {
                         if (!rawJson.contains("\"projectileTrajectoryBlastOpacity\"")) {
                             loaded.projectileTrajectoryBlastOpacity = 35;
                         }
+                        if (!rawJson.contains("\"meleeDiveDamageLingerMs\"")) {
+                            loaded.meleeDiveDamageLingerMs = 2000;
+                        }
                         if (!rawJson.contains("\"meleeDiveDisplayRecords\"")) {
                             loaded.meleeDiveDisplayRecords = true;
                         }
@@ -181,10 +186,10 @@ public class OverlaysConfig {
                             loaded.meleeDiveRecordRings = 3;
                         }
                         if (!rawJson.contains("\"meleeDiveRecordSpacingMs\"")) {
-                            loaded.meleeDiveRecordSpacingMs = 500;
+                            loaded.meleeDiveRecordSpacingMs = 200;
                         }
                         if (!rawJson.contains("\"meleeDiveRecordVolume\"")) {
-                            loaded.meleeDiveRecordVolume = 65;
+                            loaded.meleeDiveRecordVolume = 85;
                         }
                     }
                     if (!rawJson.contains("\"meleeDiveAimEnabled\"")) {
@@ -221,6 +226,7 @@ public class OverlaysConfig {
         if (INSTANCE.meleeDiveRecordSound == null) {
             INSTANCE.meleeDiveRecordSound = com.lockjinns.core.config.WarningSoundType.CHIME;
         }
+        INSTANCE.meleeDiveDamageLingerMs = Mth.clamp(INSTANCE.meleeDiveDamageLingerMs, 250, 5000);
         INSTANCE.meleeDiveRecordNote = Mth.clamp(INSTANCE.meleeDiveRecordNote, 0, 24);
         INSTANCE.meleeDiveRecordRings = Mth.clamp(INSTANCE.meleeDiveRecordRings, 0, 3);
         INSTANCE.meleeDiveRecordSpacingMs = Mth.clamp(INSTANCE.meleeDiveRecordSpacingMs, 50, 1000);
