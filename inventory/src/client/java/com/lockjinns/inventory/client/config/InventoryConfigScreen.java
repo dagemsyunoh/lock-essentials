@@ -32,13 +32,27 @@ public class InventoryConfigScreen extends BaseConfigScreen {
 
         @Override
         public void onResetAll() {
+            java.util.Set<Integer> preservedLocks = new java.util.HashSet<>(InventoryConfig.INSTANCE.lockedPlayerSlots);
+            java.util.Set<Integer> preservedEmptyLocks = new java.util.HashSet<>(InventoryConfig.INSTANCE.emptyLockedPlayerSlots);
             InventoryConfig.INSTANCE = new InventoryConfig();
+            InventoryConfig.INSTANCE.lockedPlayerSlots = preservedLocks;
+            InventoryConfig.INSTANCE.emptyLockedPlayerSlots = preservedEmptyLocks;
             boolean changed = false;
             for (KeyMapping mapping : new KeyMapping[]{
                     LockInventoryClient.cycleDownKey,
                     LockInventoryClient.cycleUpKey,
                     LockInventoryClient.wholeHotbarModifierKey,
-                    LockInventoryClient.elytraQuickswapToggleKey
+                    LockInventoryClient.elytraQuickswapToggleKey,
+                    LockInventoryClient.sortInventoryKey,
+                    LockInventoryClient.moveMatchingKey,
+                    LockInventoryClient.moveAllKey,
+                    LockInventoryClient.dropAllKey,
+                    LockInventoryClient.searchContainerKey,
+                    LockInventoryClient.lockSlotModifierKey,
+                    LockInventoryClient.includeHotbarModifierKey,
+                    LockInventoryClient.quickMoveStackKey,
+                    LockInventoryClient.quickMoveMatchingKey,
+                    LockInventoryClient.quickMoveAllKey
             }) {
                 if (mapping != null) {
                     mapping.setKey(mapping.getDefaultKey());
@@ -53,19 +67,28 @@ public class InventoryConfigScreen extends BaseConfigScreen {
 
         @Override
         public String createSnapshot() {
-            String downStr = LockInventoryClient.cycleDownKey != null
-                    ? LockInventoryClient.cycleDownKey.saveString()
-                    : "";
-            String upStr = LockInventoryClient.cycleUpKey != null
-                    ? LockInventoryClient.cycleUpKey.saveString()
-                    : "";
-            String modStr = LockInventoryClient.wholeHotbarModifierKey != null
-                    ? LockInventoryClient.wholeHotbarModifierKey.saveString()
-                    : "";
-            String swapToggleStr = LockInventoryClient.elytraQuickswapToggleKey != null
-                    ? LockInventoryClient.elytraQuickswapToggleKey.saveString()
-                    : "";
-            return downStr + "|" + upStr + "|" + modStr + "|" + swapToggleStr + "\n" + SNAPSHOT_GSON.toJson(InventoryConfig.INSTANCE);
+            KeyMapping[] mappings = {
+                    LockInventoryClient.cycleDownKey,
+                    LockInventoryClient.cycleUpKey,
+                    LockInventoryClient.wholeHotbarModifierKey,
+                    LockInventoryClient.elytraQuickswapToggleKey,
+                    LockInventoryClient.sortInventoryKey,
+                    LockInventoryClient.moveMatchingKey,
+                    LockInventoryClient.moveAllKey,
+                    LockInventoryClient.dropAllKey,
+                    LockInventoryClient.searchContainerKey,
+                    LockInventoryClient.lockSlotModifierKey,
+                    LockInventoryClient.includeHotbarModifierKey,
+                    LockInventoryClient.quickMoveStackKey,
+                    LockInventoryClient.quickMoveMatchingKey,
+                    LockInventoryClient.quickMoveAllKey
+            };
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < mappings.length; i++) {
+                if (i > 0) sb.append('|');
+                if (mappings[i] != null) sb.append(mappings[i].saveString());
+            }
+            return sb + "\n" + SNAPSHOT_GSON.toJson(InventoryConfig.INSTANCE);
         }
 
         @Override
@@ -86,7 +109,17 @@ public class InventoryConfigScreen extends BaseConfigScreen {
                     LockInventoryClient.cycleDownKey,
                     LockInventoryClient.cycleUpKey,
                     LockInventoryClient.wholeHotbarModifierKey,
-                    LockInventoryClient.elytraQuickswapToggleKey
+                    LockInventoryClient.elytraQuickswapToggleKey,
+                    LockInventoryClient.sortInventoryKey,
+                    LockInventoryClient.moveMatchingKey,
+                    LockInventoryClient.moveAllKey,
+                    LockInventoryClient.dropAllKey,
+                    LockInventoryClient.searchContainerKey,
+                    LockInventoryClient.lockSlotModifierKey,
+                    LockInventoryClient.includeHotbarModifierKey,
+                    LockInventoryClient.quickMoveStackKey,
+                    LockInventoryClient.quickMoveMatchingKey,
+                    LockInventoryClient.quickMoveAllKey
             };
             boolean changed = false;
             for (int i = 0; i < mappings.length && i < keys.length; i++) {
@@ -373,6 +406,160 @@ public class InventoryConfigScreen extends BaseConfigScreen {
                 () -> DEFAULTS.autoRefillBlacklist
         ).dependsOn(() -> cfg.autoRefillEnabled));
         outGroups.add(autoRefill);
+
+        String sortKey = keyDisplayName(LockInventoryClient.sortInventoryKey, "R");
+        String searchKey = keyDisplayName(LockInventoryClient.searchContainerKey, "F");
+        String lockModKey = keyDisplayName(LockInventoryClient.lockSlotModifierKey, "Left Alt");
+        ConfigGroup sorting = new ConfigGroup("Inventory Sorting & Quick Move");
+        sorting.add(screen.toggle(
+                "Inventory Sorting & Actions",
+                "Adds Sort (" + sortKey + "), Move Matching, Move All, and Drop All buttons & keybinds to player, creative, and container screens",
+                () -> cfg.inventorySortingEnabled,
+                v -> cfg.inventorySortingEnabled = v,
+                () -> DEFAULTS.inventorySortingEnabled
+        ));
+        sorting.add(screen.toggle(
+                "Show Action Buttons",
+                "Displays compact Sort, Move Matching, Move All, and Drop All buttons above container and player inventories",
+                () -> cfg.sortShowButtons,
+                v -> cfg.sortShowButtons = v,
+                () -> DEFAULTS.sortShowButtons
+        ).dependsOn(() -> cfg.inventorySortingEnabled));
+        sorting.add(screen.toggle(
+                "Include Hotbar by Default",
+                "Includes your hotbar (slots 1–9) when sorting, moving, or dropping without holding Shift (Shift then excludes the hotbar)",
+                () -> cfg.sortIncludeHotbarByDefault,
+                v -> cfg.sortIncludeHotbarByDefault = v,
+                () -> DEFAULTS.sortIncludeHotbarByDefault
+        ).dependsOn(() -> cfg.inventorySortingEnabled));
+        sorting.add(screen.toggle(
+                "Container Search & Highlight",
+                "Adds a search bar (Ctrl + " + searchKey + ") supporting item names, tooltip text/enchantments, #tags, and comma-separated OR queries",
+                () -> cfg.enableContainerSearch,
+                v -> cfg.enableContainerSearch = v,
+                () -> DEFAULTS.enableContainerSearch
+        ));
+        String stackMod = keyDisplayName(LockInventoryClient.quickMoveStackKey, "Left Ctrl");
+        String matchMod = keyDisplayName(LockInventoryClient.quickMoveMatchingKey, "Left Shift");
+        sorting.add(screen.toggle(
+                "Quick-Move Stack (" + stackMod + " + Click/Drag)",
+                "Hold " + stackMod + " and Left-Click (or drag) to quick-move the entire stack in each unlocked slot",
+                () -> cfg.enableQuickMoveStack,
+                v -> cfg.enableQuickMoveStack = v,
+                () -> DEFAULTS.enableQuickMoveStack
+        ));
+        sorting.add(screen.toggle(
+                "Quick-Move Matching (" + matchMod + " + Click/Drag)",
+                "Hold " + matchMod + " and Left-Click (or drag) to quick-move all unlocked stacks of that item type",
+                () -> cfg.enableQuickMoveMatching,
+                v -> cfg.enableQuickMoveMatching = v,
+                () -> DEFAULTS.enableQuickMoveMatching
+        ));
+        sorting.add(screen.toggle(
+                "Quick-Move Everything (" + stackMod + " + " + matchMod + " + Click)",
+                "Hold " + stackMod + " + " + matchMod + " (or your Quick-Move Everything key) + Left-Click to move all unlocked items",
+                () -> cfg.enableQuickMoveAll,
+                v -> cfg.enableQuickMoveAll = v,
+                () -> DEFAULTS.enableQuickMoveAll
+        ));
+        sorting.add(screen.toggle(
+                "Bundle Drag Insert / Empty",
+                "Hold a mouse button while carrying a Bundle and drag across slots to insert or empty items as you pass over them",
+                () -> cfg.enableBundleDragTransfer,
+                v -> cfg.enableBundleDragTransfer = v,
+                () -> DEFAULTS.enableBundleDragTransfer
+        ));
+        sorting.add(screen.toggle(
+                "Reverse Bundle Drag Mouse Buttons",
+                "Swap Bundle drag buttons so Right-Click inserts items and Left-Click empties items into slots",
+                () -> cfg.reverseBundleDragButtons,
+                v -> cfg.reverseBundleDragButtons = v,
+                () -> DEFAULTS.reverseBundleDragButtons
+        ).dependsOn(() -> cfg.enableBundleDragTransfer));
+        sorting.add(screen.toggle(
+                "LMB Drag Matching Pickup / Quick-Move",
+                "Hold Left-Click while carrying an item and drag across matching stacks to collect them (hold " + matchMod + " to quick-move them instead)",
+                () -> cfg.enableLmbTweakWithItem,
+                v -> cfg.enableLmbTweakWithItem = v,
+                () -> DEFAULTS.enableLmbTweakWithItem
+        ));
+        sorting.add(screen.toggle(
+                "Scroll Wheel Item Transfer",
+                "Scroll Up/Down over a slot to transfer 1 item (keeping at least 1 in source; hold Shift + Scroll to also transfer the last item)",
+                () -> cfg.enableScrollTransfer,
+                v -> cfg.enableScrollTransfer = v,
+                () -> DEFAULTS.enableScrollTransfer
+        ));
+        outGroups.add(sorting);
+
+        ConfigGroup locking = new ConfigGroup("Slot Locking");
+        locking.add(screen.toggle(
+                "Enable Slot Locking",
+                "Protect player inventory slots from sorting, moving, dropping, and unwanted pickups",
+                () -> cfg.enableSlotLocking,
+                v -> cfg.enableSlotLocking = v,
+                () -> DEFAULTS.enableSlotLocking
+        ));
+        locking.add(screen.toggle(
+                "Toggle Mode (Instead of Hold)",
+                "Press " + lockModKey + " once to toggle Slot Lock editing mode on/off instead of holding the key",
+                () -> cfg.lockSlotToggleMode,
+                v -> cfg.lockSlotToggleMode = v,
+                () -> DEFAULTS.lockSlotToggleMode
+        ).dependsOn(() -> cfg.enableSlotLocking));
+        locking.add(screen.toggle(
+                "Show Locked Slot Background",
+                "Highlight locked slots with a background tint while in Slot Lock editing mode",
+                () -> cfg.showLockedSlotsBackground,
+                v -> cfg.showLockedSlotsBackground = v,
+                () -> DEFAULTS.showLockedSlotsBackground
+        ).dependsOn(() -> cfg.enableSlotLocking));
+        locking.add(screen.toggle(
+                "Always Show Background Tint",
+                "Keep the background tint visible on locked slots at all times without holding " + lockModKey,
+                () -> cfg.alwaysShowLockedSlotBackground,
+                v -> cfg.alwaysShowLockedSlotBackground = v,
+                () -> DEFAULTS.alwaysShowLockedSlotBackground
+        ).dependsOn(() -> cfg.enableSlotLocking && cfg.showLockedSlotsBackground));
+        locking.add(screen.toggle(
+                "Show Lock Icon Overlay",
+                "Display a compact padlock badge in the top-right corner of locked slots",
+                () -> cfg.showLockedSlotsForeground,
+                v -> cfg.showLockedSlotsForeground = v,
+                () -> DEFAULTS.showLockedSlotsForeground
+        ).dependsOn(() -> cfg.enableSlotLocking));
+        locking.add(screen.intSlider(
+                "Lock Icon Style",
+                "Select which padlock style from the overlay sheet is shown on locked slots",
+                0,
+                () -> 3,
+                "",
+                () -> cfg.lockedSlotIconStyle,
+                v -> cfg.lockedSlotIconStyle = v,
+                () -> DEFAULTS.lockedSlotIconStyle
+        ).dependsOn(() -> cfg.enableSlotLocking && cfg.showLockedSlotsForeground));
+        locking.add(screen.toggle(
+                "Block Manual Interaction on Locked Slots",
+                "Prevent picking up or moving items in locked slots unless holding " + lockModKey,
+                () -> cfg.lockSlotDisableUserInteraction,
+                v -> cfg.lockSlotDisableUserInteraction = v,
+                () -> DEFAULTS.lockSlotDisableUserInteraction
+        ).dependsOn(() -> cfg.enableSlotLocking));
+        locking.add(screen.toggle(
+                "Block Quick-Move & Drop on Locked Slots",
+                "Prevent Shift-Click quick-moving and Q / Ctrl+Q throwing items from locked slots",
+                () -> cfg.lockSlotDisableQuickMoveAndThrow,
+                v -> cfg.lockSlotDisableQuickMoveAndThrow = v,
+                () -> DEFAULTS.lockSlotDisableQuickMoveAndThrow
+        ).dependsOn(() -> cfg.enableSlotLocking));
+        locking.add(screen.toggle(
+                "Allow Pickups Into Empty Locked Slots",
+                "Allow newly picked up items to enter empty locked slots instead of redirecting or dropping them",
+                () -> cfg.lockSlotAllowPickupIntoEmpty,
+                v -> cfg.lockSlotAllowPickupIntoEmpty = v,
+                () -> DEFAULTS.lockSlotAllowPickupIntoEmpty
+        ).dependsOn(() -> cfg.enableSlotLocking));
+        outGroups.add(locking);
     }
 
     @Override

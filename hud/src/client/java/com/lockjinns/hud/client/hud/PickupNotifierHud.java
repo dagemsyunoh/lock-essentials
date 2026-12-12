@@ -1,5 +1,6 @@
 package com.lockjinns.hud.client.hud;
 
+import com.lockjinns.core.event.PickupSuppressionBridge;
 import com.lockjinns.core.render.RenderUtils;
 import com.lockjinns.hud.client.config.HudConfig;
 import net.minecraft.client.Minecraft;
@@ -25,18 +26,24 @@ public class PickupNotifierHud {
 
     private static final List<PickupEntry> ENTRIES = new ArrayList<>();
 
-    public static void tick(Minecraft mc) {
-        if (mc.player == null || !HudConfig.INSTANCE.pickupEnabled) {
-            ENTRIES.clear();
-            return;
-        }
+    static {
+        PickupSuppressionBridge.setRollbackListener(PickupNotifierHud::rollbackPickup);
+    }
 
-        Iterator<PickupEntry> it = ENTRIES.iterator();
-        while (it.hasNext()) {
-            PickupEntry entry = it.next();
-            entry.ticksRemaining--;
-            if (entry.ticksRemaining <= 0) {
-                it.remove();
+    public static void tick(Minecraft mc) {
+        synchronized (ENTRIES) {
+            if (mc.player == null || !HudConfig.INSTANCE.pickupEnabled) {
+                ENTRIES.clear();
+                return;
+            }
+
+            Iterator<PickupEntry> it = ENTRIES.iterator();
+            while (it.hasNext()) {
+                PickupEntry entry = it.next();
+                entry.ticksRemaining--;
+                if (entry.ticksRemaining <= 0) {
+                    it.remove();
+                }
             }
         }
     }
@@ -45,45 +52,77 @@ public class PickupNotifierHud {
         if (!HudConfig.INSTANCE.pickupEnabled || stack == null || stack.isEmpty() || amount <= 0) {
             return;
         }
+        if (PickupSuppressionBridge.isSuppressed(stack)) {
+            return;
+        }
         Identifier id = BuiltInRegistries.ITEM.getKey(stack.getItem());
         recordPickup(id, stack.copyWithCount(1), amount);
     }
 
-    private static void recordPickup(Identifier id, ItemStack sample, int amount) {
-        if (HudConfig.INSTANCE.pickupStackDuplicates) {
-            for (PickupEntry existing : ENTRIES) {
-                if (existing.itemId.equals(id)) {
-                    existing.count += amount;
-                    existing.ticksRemaining = DISPLAY_TICKS;
+    private static void rollbackPickup(Identifier id, int amount) {
+        if (amount <= 0) {
+            return;
+        }
+        synchronized (ENTRIES) {
+            Iterator<PickupEntry> it = ENTRIES.iterator();
+            while (it.hasNext()) {
+                PickupEntry entry = it.next();
+                if (entry.itemId.equals(id)) {
+                    entry.count -= amount;
+                    if (entry.count <= 0) {
+                        it.remove();
+                    }
                     return;
                 }
             }
         }
+    }
 
-        ENTRIES.addFirst(new PickupEntry(id, sample, amount, DISPLAY_TICKS));
-        while (ENTRIES.size() > MAX_ENTRIES) {
-            ENTRIES.removeLast();
+    private static void recordPickup(Identifier id, ItemStack sample, int amount) {
+        synchronized (ENTRIES) {
+            if (HudConfig.INSTANCE.pickupStackDuplicates) {
+                for (PickupEntry existing : ENTRIES) {
+                    if (existing.itemId.equals(id)) {
+                        existing.count += amount;
+                        existing.ticksRemaining = DISPLAY_TICKS;
+                        return;
+                    }
+                }
+            }
+
+            ENTRIES.addFirst(new PickupEntry(id, sample, amount, DISPLAY_TICKS));
+            while (ENTRIES.size() > MAX_ENTRIES) {
+                ENTRIES.removeLast();
+            }
         }
     }
 
     public static boolean hasActiveEntries() {
-        return !ENTRIES.isEmpty();
+        synchronized (ENTRIES) {
+            return !ENTRIES.isEmpty();
+        }
     }
 
     public static int getCurrentHeight() {
-        if (ENTRIES.isEmpty()) return 0;
-        float scale = (HudConfig.INSTANCE.pickupScale <= 0 ? 100 : HudConfig.INSTANCE.pickupScale) / 100.0f;
-        int padY = 2;
-        int cardH = ICON_SIZE + padY * 2;
-        int baseH = ENTRIES.size() * cardH + Math.max(0, ENTRIES.size() - 1) * (ENTRY_GAP + 2);
-        return Math.round(baseH * scale);
+        synchronized (ENTRIES) {
+            if (ENTRIES.isEmpty()) return 0;
+            float scale = (HudConfig.INSTANCE.pickupScale <= 0 ? 100 : HudConfig.INSTANCE.pickupScale) / 100.0f;
+            int padY = 2;
+            int cardH = ICON_SIZE + padY * 2;
+            int baseH = ENTRIES.size() * cardH + Math.max(0, ENTRIES.size() - 1) * (ENTRY_GAP + 2);
+            return Math.round(baseH * scale);
+        }
     }
 
     public static void render(GuiGraphicsExtractor graphics) {
         HudConfig cfg = HudConfig.INSTANCE;
-        if (!cfg.pickupEnabled || ENTRIES.isEmpty()) {
-            HudLayoutManager.resetModule(HudLayoutManager.Module.PICKUP);
-            return;
+        List<PickupEntry> snapshot;
+        synchronized (ENTRIES) {
+            if (!cfg.pickupEnabled || ENTRIES.isEmpty()) {
+                HudLayoutManager.resetModule(HudLayoutManager.Module.PICKUP);
+                return;
+            }
+            snapshot = new ArrayList<>(ENTRIES);
         }
 
         Minecraft mc = Minecraft.getInstance();
@@ -106,14 +145,14 @@ public class PickupNotifierHud {
                 ? Math.max(36, Math.min(135, sideClearance) - ICON_SIZE - ICON_GAP)
                 : Math.max(120, screenWidth - 40);
 
-        List<WrappedEntry> wrappedEntries = new ArrayList<>(ENTRIES.size());
+        List<WrappedEntry> wrappedEntries = new ArrayList<>(snapshot.size());
         int totalBaseHeight = 0;
         int maxBaseWidth = 0;
         int padX = 4;
         int padY = 2;
 
-        for (int i = 0; i != ENTRIES.size(); i++) {
-            PickupEntry entry = ENTRIES.get(i);
+        for (int i = 0; i < snapshot.size(); i++) {
+            PickupEntry entry = snapshot.get(i);
             String rawLabel = "+" + entry.count + " " + RenderUtils.resolveCleanItemName(entry.stack);
             List<FormattedCharSequence> lines = font.split(Component.literal(rawLabel), maxTextWidth);
             int innerHeight = Math.max(ICON_SIZE, lines.size() * LINE_HEIGHT);
@@ -125,7 +164,7 @@ public class PickupNotifierHud {
             int boxH = innerHeight + padY * 2;
             maxBaseWidth = Math.max(maxBaseWidth, boxW);
             totalBaseHeight += boxH;
-            if (i != ENTRIES.size() - 1) {
+            if (i < snapshot.size() - 1) {
                 totalBaseHeight += ENTRY_GAP + 2;
             }
             wrappedEntries.add(new WrappedEntry(entry, lines, innerHeight, maxLineW));

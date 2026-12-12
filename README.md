@@ -1,8 +1,8 @@
 # Lock's Essentials (`lock-essentials`)
 
 A modular, client-side quality-of-life suite for **Minecraft 26.3 (Fabric)** combining a customizable HUD overhaul, 3D
-world overlays, camera zoom and fullbright tweaks, hotbar/inventory slot cycling, Armor/Elytra quickswapping, and a
-unified in-game configuration menu into a single bundled mod.
+world overlays, camera zoom and fullbright tweaks, inventory sorting, slot locking, and mouse tweaks, hotbar/inventory
+slot cycling, Armor/Elytra quickswapping, and a unified in-game configuration menu into a single bundled mod.
 
 ---
 
@@ -89,6 +89,25 @@ All HUD elements support customizable scaling, screen anchors, X/Y offsets, and 
   unenchanted/material-tier break exceptions, Loyalty-enchanted gear protection, optional dropped-item refill, any-food
   fallback with higher/lower hunger priority, and a searchable blacklist supporting `namespace:item`, `#namespace:tag`,
   and `item[component=value]` NBT predicates.
+* **Inventory Sorting & Search (`Middle Click` / `Ctrl + F`):** Compact native-styled action buttons and hotkeys to
+  containers or player inventory ascending (`A -> Z`) or descending (`Z -> A`) with optional hotbar toggle modifier,
+  move matching stacks, move all unlocked items, or drop all unlocked items, alongside a built-in container search bar
+  supporting comma-separated item names, tooltip text, and `#namespace:tag` queries with real-time slot highlighting
+  and dimming.
+* **Mouse Tweaks:**
+  * **Smart LMB Drag, Pickup & Distribution:** Empty-slot even-split distribution (adding on top of existing matching
+    stacks while keeping any remainder in hand), direct matching pickup drags up to a full stack (`64`) with automatic
+    full-stack/overflow swapping so the full stack stays on your cursor, occupied-slot even-split distribution with live
+    total stack count previews and cursor remainder updates, and full-stack (`64`) single-click swapping.
+  * **Quick-Move, Scroll & Bundle Drag Tweaks:** Draggable `Ctrl + LMB` single-stack quick-move, `Shift + LMB`
+    matching-item quick-move, `Ctrl + Shift + LMB` section-wide move, scroll-wheel single-item transfer between
+    inventories, and LMB/RMB drag insertion or emptying for Bundles.
+* **Slot Cycler (`J` / `K` / `Left Alt`):** Seamlessly rotates items between your inventory columns and hotbar with
+  smooth cross-slot glide animations, single-slot or full-hotbar (`Left Alt`) cycling, an expandable 3-row whole-hotbar
+  preview that lifts surrounding HUD bars, optional `Alt + Scroll` cycling, empty-slot skipping, and a compact Vertical
+  or Horizontal side preview HUD.
+* **Slot Locking:** Lock individual player inventory and hotbar slots (via hotkey or drag-locking) to protect them from
+  sorting, quick-moving, dropping, and shift-click transfers.
 * **Tooltip Previews:** Enhanced inventory item tooltips displaying visual food drumsticks, saturation overlays,
   absorption/heal/damage hearts, and clean item formatting across both hovered inventory items and scroll-selected
   container popups, alongside 9-column beveled container-tinted slot grids and color-coded capacity fill bars for
@@ -96,10 +115,6 @@ All HUD elements support customizable scaling, screen anchors, X/Y offsets, and 
   containers, color-coded `+` cursor insertion badges, full-range scroll-wheel slot selection (including all 64
   Bundle items and live selection sync with **Easy Shulker Boxes**), and compact floating selected-item/nested-container
   popups.
-* **Slot Cycler (`J` / `K` / `Left Alt`):** Seamlessly rotates items between your inventory columns and hotbar with
-  smooth cross-slot glide animations, single-slot or full-hotbar (`Left Alt`) cycling, an expandable 3-row whole-hotbar
-  preview that lifts surrounding HUD bars, optional `Alt + Scroll` cycling, empty-slot skipping, and a compact Vertical
-  or Horizontal side preview HUD.
 
 ### Lock's Overlays (`lock-overlays`)
 
@@ -140,12 +155,16 @@ All HUD elements support customizable scaling, screen anchors, X/Y offsets, and 
 ## Configuration & Controls
 
 * **Open Unified Settings:** Press the configured **Open Settings Key** in-game or via **Mod Menu**.
-* **Default Hotkeys:** `F4` (Toggle Freecam), `F6` (Light Level Overlay), `F7` (Redstone Overlay), `F8` (Toggle
-  Fullbright), `Z` (Hold to Zoom), `X` (Zoom Out), `C` (Zoom In), `J` (Cycle Slot Down), `K` (Cycle Slot Up), `Left
-  Alt` (Whole Hotbar Modifier), `N` (Toggle Armor / Elytra Quickswap).
-* **Config Files (`.minecraft/config/Lock's Configs/`):** `lock-core.json`, `lock-hud.json`, `lock-hud-portraits.json`,
-  `lock-hud-portrait-groups.json`, `lock-overlays.json`, `lock-tweaks.json`, and `lock-inventory.json`. *(Legacy
-  `.json` files in `.minecraft/config/` are migrated automatically.)*
+* **Configurable Keybinds & Default Bindings:**
+  * **Lock's Core:** Open Settings Key.
+  * **Lock's Inventory:** `J` (Cycle Slot Down), `K` (Cycle Slot Up), `Left Alt` (Whole Hotbar Modifier), `N` (Toggle
+    Armor / Elytra Quickswap), `Middle Click` (Sort Inventory/Container; `Shift` reverses `Z -> A`), `Ctrl + F` (Search
+    Container), `Left Alt` (Slot Lock Modifier), `Left Ctrl` (Include Hotbar Modifier), `Left Ctrl` (Quick-Move Stack
+    Modifier), `Left Shift` (Quick-Move Matching Stacks Modifier), plus optional unbound hotkeys for **Move Matching
+    Items**, **Move All Items**, **Drop All Items**, and **Quick-Move Everything**.
+  * **Lock's Overlays:** `F6` (Light Level Overlay), `F7` (Redstone Overlay), `B` (Breach-Swap Sword Mode).
+  * **Lock's Tweaks:** `F4` (Toggle Freecam), `F8` (Toggle Fullbright), `Z` (Hold to Zoom), `X` (Zoom Out), `C` (Zoom
+    In).
 
 ---
 

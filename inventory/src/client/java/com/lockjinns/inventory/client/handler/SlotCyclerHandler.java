@@ -190,6 +190,10 @@ public final class SlotCyclerHandler {
         for (int menuSlot : targetMenuSlots) {
             gameMode.handleContainerInput(containerId, menuSlot, hotbarCol, ContainerInput.SWAP, player);
         }
+        List<Integer> cycledRing = new ArrayList<>(targetMenuSlots.size() + 1);
+        cycledRing.add(hotbarCol);
+        cycledRing.addAll(targetMenuSlots);
+        SlotLockingHandler.cycleLockedRing(cycledRing);
         return true;
     }
 

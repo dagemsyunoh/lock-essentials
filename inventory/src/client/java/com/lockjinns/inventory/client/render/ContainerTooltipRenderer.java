@@ -889,12 +889,9 @@ public final class ContainerTooltipRenderer {
         int shadow = ARGB.scaleRGB(frameColor, 0.55f);
         int darkOutline = 0xFF14161D;
 
-        graphics.fill(frameX, frameY, frameX + frameW, frameY + frameH, darkOutline);
-        graphics.fill(frameX + 1, frameY + 1, frameX + frameW - 1, frameY + frameH - 1, frameColor);
-        graphics.fill(frameX + 1, frameY + 1, frameX + frameW - 2, frameY + 2, highlight);
-        graphics.fill(frameX + 1, frameY + 1, frameX + 2, frameY + frameH - 2, highlight);
-        graphics.fill(frameX + 2, frameY + frameH - 2, frameX + frameW - 1, frameY + frameH - 1, shadow);
-        graphics.fill(frameX + frameW - 2, frameY + 2, frameX + frameW - 1, frameY + frameH - 1, shadow);
+        com.lockjinns.inventory.client.handler.InventorySortingHandler.drawBeveledBox(
+                graphics, frameX, frameY, frameW, frameH, darkOutline, frameColor, highlight, shadow
+        );
 
         int startX = frameX + 4;
         int startY = frameY + 4;

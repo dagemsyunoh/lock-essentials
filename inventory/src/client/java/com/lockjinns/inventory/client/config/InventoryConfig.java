@@ -60,6 +60,38 @@ public class InventoryConfig {
     public boolean autoRefillFoodHigherHungerFirst = true; // true = Higher hunger first, false = Lower hunger first
     public java.util.List<String> autoRefillBlacklist = new java.util.ArrayList<>();
 
+    // ==========================================
+    // 5. Inventory Sorting & Quick Move
+    // ==========================================
+    public boolean inventorySortingEnabled = true;
+    public boolean sortShowButtons = true;
+    public boolean sortIncludeHotbarByDefault = false;
+    public boolean enableContainerSearch = true;
+    public boolean enableQuickMoveStack = true;
+    public boolean enableQuickMoveMatching = true;
+    public boolean enableQuickMoveAll = true;
+    public boolean enableBundleDragTransfer = true;
+    public boolean reverseBundleDragButtons = false;
+    public boolean enableLmbTweakWithItem = true;
+    public boolean enableScrollTransfer = true;
+
+    // ==========================================
+    // 6. Slot Locking
+    // ==========================================
+    public boolean enableSlotLocking = true;
+    public boolean lockSlotToggleMode = false;
+    public boolean showLockedSlotsBackground = true;
+    public boolean alwaysShowLockedSlotBackground = false;
+    public int lockedSlotBgColor = 0x55FF3B3B;
+    public boolean showLockedSlotsForeground = true;
+    public int lockedSlotIconStyle = 0;
+    public boolean lockSlotDisableUserInteraction = false;
+    public boolean lockSlotDisableQuickMoveAndThrow = true;
+    public boolean lockSlotAllowPickupIntoEmpty = false;
+    public java.util.Set<Integer> lockedPlayerSlots = new java.util.HashSet<>();
+    public java.util.Set<Integer> emptyLockedPlayerSlots = new java.util.HashSet<>();
+    public java.util.Map<Integer, LockedSlotTemplate> lockedSlotTemplates = new java.util.HashMap<>();
+
     public static void load() {
         if (Files.exists(CONFIG_PATH)) {
             try {
@@ -101,12 +133,44 @@ public class InventoryConfig {
                     if (loaded.autoRefillBlacklist == null) {
                         loaded.autoRefillBlacklist = new java.util.ArrayList<>();
                     }
+                    if (!rawJson.contains("\"inventorySortingEnabled\"")) {
+                        loaded.inventorySortingEnabled = true;
+                        loaded.sortShowButtons = true;
+                        loaded.sortIncludeHotbarByDefault = false;
+                        loaded.enableSlotLocking = true;
+                        loaded.showLockedSlotsBackground = true;
+                        loaded.showLockedSlotsForeground = true;
+                        loaded.lockSlotDisableQuickMoveAndThrow = true;
+                        loaded.enableContainerSearch = true;
+                        loaded.enableQuickMoveStack = true;
+                        loaded.enableQuickMoveMatching = true;
+                        loaded.enableQuickMoveAll = true;
+                        loaded.enableBundleDragTransfer = true;
+                        loaded.reverseBundleDragButtons = false;
+                        loaded.enableScrollTransfer = true;
+                    }
+                    if (loaded.lockedPlayerSlots == null) {
+                        loaded.lockedPlayerSlots = new java.util.HashSet<>();
+                    }
+                    if (loaded.emptyLockedPlayerSlots == null) {
+                        loaded.emptyLockedPlayerSlots = new java.util.HashSet<>();
+                    }
                     INSTANCE = loaded;
                 }
             } catch (Exception ignored) {
             }
         }
         save();
+    }
+
+    public static final class LockedSlotTemplate {
+        public String itemId;
+        public String enchantSignature;
+
+        public LockedSlotTemplate(String itemId, String enchantSignature) {
+            this.itemId = itemId;
+            this.enchantSignature = enchantSignature;
+        }
     }
 
     public enum BreakableGearTier {

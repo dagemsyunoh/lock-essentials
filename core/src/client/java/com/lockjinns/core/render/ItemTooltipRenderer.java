@@ -219,10 +219,15 @@ public final class ItemTooltipRenderer {
             }
         }
 
+        boolean seenProjectileLine = false;
         for (Component line : lines) {
             String text = line.getString();
             if (text.isBlank()) continue;
 
+            if (isProjectileTooltipLine(line)) {
+                if (seenProjectileLine) continue;
+                seenProjectileLine = true;
+            }
             if (suppressContainerText && isContainerSummaryLine(line)) {
                 continue;
             }
@@ -244,6 +249,15 @@ public final class ItemTooltipRenderer {
             return key.startsWith("potion.") || key.startsWith("effect.");
         }
         return false;
+    }
+
+    public static boolean isProjectileTooltipLine(Component line) {
+        if (line.getContents() instanceof TranslatableContents tc
+                && tc.getKey().startsWith("item.minecraft.crossbow.projectile")) {
+            return true;
+        }
+        String plain = ChatFormatting.stripFormatting(line.getString()).trim();
+        return plain.startsWith("Projectile:");
     }
 
     public static boolean isContainerSummaryLine(Component line) {
